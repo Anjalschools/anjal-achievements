@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCloudinary, isCloudinaryConfigured } from "@/lib/cloudinary";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  buildAchievementImageR2Key,
+  buildR2PublicObjectUrl,
+  getR2BucketName,
+  getR2Client,
+  isR2Configured,
+} from "@/lib/r2";
+import { sniffImageType } from "@/lib/uploads/image-sniff";
 import { getCurrentDbUser } from "@/lib/auth";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -7,7 +15,6 @@ import { checkRateLimit } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const FOLDER = "achievements/images";
 
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
 
@@ -20,6 +27,7 @@ type UploadOkBody = {
   bytes: number;
   format: string;
   originalFilename: string;
+  provider: "r2";
 };
 
 export async function POST(request: NextRequest) {
@@ -32,7 +40,7 @@ export async function POST(request: NextRequest) {
     const limited = await checkRateLimit(request, "/api/uploads/image");
     if (limited) return limited;
 
-    if (!isCloudinaryConfigured()) {
+    if (!isR2Configured()) {
       return NextResponse.json(
         { error: "Image upload is not configured on the server" },
         { status: 503 }
@@ -54,7 +62,7 @@ export async function POST(request: NextRequest) {
     const mime = (file.type || "").trim().toLowerCase();
     if (!mime.startsWith("image/") || !ALLOWED_IMAGE_MIMES.has(mime)) {
       return NextResponse.json(
-        { error: "Unsupported image type. Use JPEG, PNG, WebP, GIF, or HEIC." },
+        { error: "Unsupported image type. Use JPEG, PNG, WebP, or GIF." },
         { status: 400 }
       );
     }
@@ -71,35 +79,40 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const cloudinary = getCloudinary();
+    const sniffed = sniffImageType(buffer);
+    if (!sniffed) {
+      return NextResponse.json(
+        { error: "File content is not a valid JPEG, PNG, WebP, or GIF image" },
+        { status: 400 }
+      );
+    }
 
-    const dataUri = `data:${mime};base64,${buffer.toString("base64")}`;
-    const result = await cloudinary.uploader.upload(dataUri, {
-      folder: FOLDER,
-      resource_type: "image",
-      use_filename: true,
-      unique_filename: true,
-    });
-
-    const originalFilename =
-      (typeof result.original_filename === "string" && result.original_filename.trim()
-        ? result.original_filename
-        : file.name) || "image";
+    const key = buildAchievementImageR2Key(sniffed.ext);
+    await getR2Client().send(
+      new PutObjectCommand({
+        Bucket: getR2BucketName(),
+        Key: key,
+        Body: buffer,
+        ContentType: sniffed.mime,
+        CacheControl: "public, max-age=31536000, immutable",
+      })
+    );
 
     const body: UploadOkBody = {
       ok: true,
-      url: result.secure_url,
-      publicId: result.public_id,
-      width: result.width ?? 0,
-      height: result.height ?? 0,
-      bytes: result.bytes ?? size,
-      format: result.format ?? "",
-      originalFilename,
+      url: buildR2PublicObjectUrl(key),
+      publicId: key,
+      width: 0,
+      height: 0,
+      bytes: size,
+      format: sniffed.ext.slice(1),
+      originalFilename: file.name || "image",
+      provider: "r2",
     };
 
     return NextResponse.json(body);
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("[Cloudinary]")) {
+    if (error instanceof Error && error.message.startsWith("[R2]")) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }
     console.error("uploads/image:", error);

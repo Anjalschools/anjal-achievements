@@ -22,6 +22,7 @@ const uploadImage = async (file: File): Promise<UploadedTrainingAttachment> => {
     fileName: typeof data.originalFilename === "string" ? data.originalFilename : file.name,
     storageKey: url,
     mimeType: file.type || "image/jpeg",
+    storageProvider: "r2",
   };
 };
 

@@ -23,12 +23,14 @@ const OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 ]);
 
+const SAFE_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]);
+
 const isAllowedAttachmentMime = (mime: string): boolean => {
   const m = mime.trim().toLowerCase();
   if (!m) return false;
   if (m === "application/pdf" || m === "application/x-pdf") return true;
-  if (m.startsWith("image/")) return true;
-  if (m.startsWith("text/")) return true;
+  if (SAFE_IMAGE_MIMES.has(m)) return true;
+  if (m === "text/plain" || m === "text/csv") return true;
   return OFFICE_MIMES.has(m);
 };
 

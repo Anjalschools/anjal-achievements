@@ -36,6 +36,16 @@ export const buildAchievementAttachmentR2Key = (originalFilename: string): strin
   return `achievements/attachments/${yyyy}/${mm}/${id}${ext}`;
 };
 
+/** Object key: achievements/images/{yyyy}/{mm}/{random}{ext} (ext comes from sniffed content). */
+export const buildAchievementImageR2Key = (ext: string): string => {
+  const now = new Date();
+  const yyyy = String(now.getUTCFullYear());
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const id = randomBytes(16).toString("hex");
+  const safeExt = /^\.[a-z0-9]{1,5}$/.test(ext) ? ext : ".bin";
+  return `achievements/images/${yyyy}/${mm}/${id}${safeExt}`;
+};
+
 /** Object key: home-gallery/{albumKey}/{yyyy}/{mm}/{random}{ext} */
 export const buildHomeGalleryR2Key = (albumKey: string, originalFilename: string): string => {
   const now = new Date();
