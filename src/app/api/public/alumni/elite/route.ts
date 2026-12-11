@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import { publicStudentPhoto } from "@/lib/public-student-photo";
 import { blockIneligibleStudentOnPublicCommunityApi } from "@/lib/alumni/public-community-session-guard";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
 
     const rows = await User.find({
       accountType: "alumni",
+      "alumniProfile.privacySettings.publicProfile": { $ne: false },
       $or: [
         { "alumniProfile.isDistinguishedAlumni": true },
         { "alumniProfile.isFeaturedAlumni": true },
@@ -24,7 +26,7 @@ export async function GET(request: NextRequest) {
       ],
     })
       .select(
-        "fullName profilePhoto alumniProfile.currentCompany alumniProfile.currentPosition alumniProfile.universityName alumniProfile.isVerifiedAlumni alumniProfile.verificationTier alumniProfile.trustScore alumniProfile.reputationScore alumniProfile.isDistinguishedAlumni alumniProfile.isAmbassadorAlumni alumniProfile.isFeaturedAlumni alumniProfile.alumniServices"
+        "fullName alumniProfile.currentCompany alumniProfile.currentPosition alumniProfile.universityName alumniProfile.isVerifiedAlumni alumniProfile.verificationTier alumniProfile.trustScore alumniProfile.reputationScore alumniProfile.isDistinguishedAlumni alumniProfile.isAmbassadorAlumni alumniProfile.isFeaturedAlumni alumniProfile.alumniServices"
       )
       .sort({ "alumniProfile.reputationScore": -1, updatedAt: -1 })
       .limit(limit)
@@ -35,7 +37,7 @@ export async function GET(request: NextRequest) {
       return {
         id: row._id.toString(),
         fullName: row.fullName || "",
-        profilePhoto: row.profilePhoto ?? null,
+        profilePhoto: publicStudentPhoto(row),
         universityName: p.universityName ?? null,
         company: p.currentCompany ?? null,
         position: p.currentPosition ?? null,

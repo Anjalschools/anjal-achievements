@@ -155,3 +155,68 @@ export const checkRouteRateLimit = async (
 
 /** 429 with Retry-After — same body/headers as {@link checkRateLimit}. */
 export const rateLimitExceededResponse = (): NextResponse => buildTooManyRequestsResponse();
+
+/**
+ * Generous per-IP limit for public READ endpoints (browsing leaderboards, filters, paging).
+ * Separate from {@link checkRateLimit} (5/min, built for auth/upload routes) because schools
+ * share one public IP. Upstash when configured, otherwise in-memory.
+ */
+export const PUBLIC_READ_MAX_REQUESTS = 60;
+
+const publicMemoryStore = new Map<string, Entry>();
+const globalForPublicRl = globalThis as typeof globalThis & {
+  ___stUpstashPublicRatelimit?: Ratelimit | null;
+  ___stUpstashPublicRatelimitInit?: boolean;
+};
+
+const getUpstashPublicRatelimit = (): Ratelimit | null => {
+  if (globalForPublicRl.___stUpstashPublicRatelimitInit) {
+    return globalForPublicRl.___stUpstashPublicRatelimit ?? null;
+  }
+  globalForPublicRl.___stUpstashPublicRatelimitInit = true;
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    globalForPublicRl.___stUpstashPublicRatelimit = null;
+    return null;
+  }
+  globalForPublicRl.___stUpstashPublicRatelimit = new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.fixedWindow(PUBLIC_READ_MAX_REQUESTS, "60 s"),
+    prefix: "st_rl_pub",
+    analytics: false,
+  });
+  return globalForPublicRl.___stUpstashPublicRatelimit;
+};
+
+/** @returns `null` if allowed; 429 response if exceeded. */
+export const checkPublicReadRateLimit = async (
+  request: NextRequest,
+  routeKey: string
+): Promise<NextResponse | null> => {
+  const key = `${routeKey}:${getClientIp(request)}`;
+  const upstash = getUpstashPublicRatelimit();
+  if (upstash) {
+    const { success } = await upstash.limit(key);
+    if (!success) {
+      warnSecurityEvent("rate_limited", { route: routeKey });
+      return buildTooManyRequestsResponse();
+    }
+    return null;
+  }
+  const now = Date.now();
+  if (publicMemoryStore.size > 5000) {
+    for (const [k, v] of publicMemoryStore) if (now >= v.resetAt) publicMemoryStore.delete(k);
+  }
+  const e = publicMemoryStore.get(key);
+  if (!e || now >= e.resetAt) {
+    publicMemoryStore.set(key, { count: 1, resetAt: now + WINDOW_MS });
+    return null;
+  }
+  e.count += 1;
+  if (e.count > PUBLIC_READ_MAX_REQUESTS) {
+    warnSecurityEvent("rate_limited", { route: routeKey });
+    return buildTooManyRequestsResponse();
+  }
+  return null;
+};

@@ -1,3 +1,4 @@
+import { publicStudentPhoto } from "@/lib/public-student-photo";
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
@@ -96,7 +97,7 @@ export type PublicPortfolioFailure =
 export type PublicPortfolioResult = PublicPortfolioSuccess | PublicPortfolioFailure;
 
 const USER_PUBLIC_SELECT =
-  "+publicPortfolioToken publicPortfolioEnabled publicPortfolioSlug publicPortfolioPublishedAt fullName fullNameAr fullNameEn profilePhoto gender section grade updatedAt createdAt email phone studentPortfolioContent";
+  "+publicPortfolioToken publicPortfolioEnabled publicPortfolioSlug publicPortfolioPublishedAt fullName fullNameAr fullNameEn gender section grade updatedAt createdAt email phone studentPortfolioContent";
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -460,8 +461,8 @@ export const loadPublicPortfolioPayload = async (
     student: {
       fullNameAr,
       fullNameEn: fullNameEn || fullNameAr,
-      profilePhoto:
-        typeof u.profilePhoto === "string" && u.profilePhoto.trim() ? u.profilePhoto.trim() : null,
+      // Portfolio sharing is NOT consent to publish the personal profile photo.
+      profilePhoto: publicStudentPhoto(u),
       gradeLabelAr: getGradeLabel(gradeVal, "ar"),
       gradeLabelEn: getGradeLabel(gradeVal, "en"),
       stageLabelAr: reportStageLabel(stage, true),

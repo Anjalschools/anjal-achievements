@@ -31,6 +31,8 @@ import { getScoringConfig } from "@/lib/getScoringConfig";
 import { getSpecialAchievementHighlightBadge } from "@/lib/achievement-report-category";
 import { resolveAchievementScoreExplanation, type AchievementScoreExplanation } from "@/lib/achievement-score-explain";
 
+import { publicStudentPhoto } from "@/lib/public-student-photo";
+
 const safeStr = (v: unknown) => String(v ?? "").trim();
 
 export type HallOfFameStudentRow = {
@@ -289,7 +291,7 @@ const buildHallProfilePayloadFromData = (
     student: {
       id: studentId,
       name: studentName(u, locale),
-      photo: typeof u.profilePhoto === "string" && u.profilePhoto.trim() ? u.profilePhoto.trim() : null,
+      photo: publicStudentPhoto(u),
       grade: gradeVal,
       gradeLabel: getGradeLabel(gradeVal, locale),
       stageLabel: reportStageLabel(stage, locale === "ar"),
@@ -376,7 +378,7 @@ export const buildHallOfFameStudents = async (q: HallOfFameQuery): Promise<HallO
           role: "student",
           status: "active",
         })
-          .select("fullName fullNameAr fullNameEn profilePhoto grade gender")
+          .select("fullName fullNameAr fullNameEn grade gender")
           .lean()
       : [];
 
@@ -426,7 +428,7 @@ export const buildHallOfFameStudents = async (q: HallOfFameQuery): Promise<HallO
     rows.push({
       studentId: id,
       studentName: name,
-      studentPhoto: typeof u.profilePhoto === "string" && u.profilePhoto.trim() ? u.profilePhoto.trim() : null,
+      studentPhoto: publicStudentPhoto(u),
       grade: gradeVal,
       gradeLabel: getGradeLabel(gradeVal, loc),
       stage,
@@ -522,7 +524,7 @@ export const buildStudentHallProfile = async (
     role: "student",
     status: "active",
   })
-    .select("fullName fullNameAr fullNameEn profilePhoto grade gender")
+    .select("fullName fullNameAr fullNameEn grade gender")
     .lean();
 
   if (!user) {
