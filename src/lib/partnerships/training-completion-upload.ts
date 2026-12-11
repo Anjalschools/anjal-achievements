@@ -26,9 +26,10 @@ const uploadImage = async (file: File): Promise<UploadedTrainingAttachment> => {
   };
 };
 
-const uploadAttachment = async (file: File): Promise<UploadedTrainingAttachment> => {
+const uploadAttachment = async (file: File, purpose?: "private"): Promise<UploadedTrainingAttachment> => {
   const formData = new FormData();
   formData.append("file", file);
+  if (purpose) formData.append("purpose", purpose);
   const res = await fetch("/api/uploads/attachment", {
     method: "POST",
     body: formData,
@@ -54,7 +55,7 @@ const uploadAttachment = async (file: File): Promise<UploadedTrainingAttachment>
 };
 
 export const uploadParentConsentEvidenceFile = async (file: File): Promise<UploadedTrainingAttachment> => {
-  return uploadAttachment(file);
+  return uploadAttachment(file, "private");
 };
 
 export const uploadTrainingReportFile = async (file: File): Promise<UploadedTrainingAttachment> => {
