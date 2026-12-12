@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import { publicStudentPhoto } from "@/lib/public-student-photo";
 import { blockIneligibleStudentOnPublicCommunityApi } from "@/lib/alumni/public-community-session-guard";
 import {
   getFeaturedAlumniCached,
@@ -52,10 +53,9 @@ export async function GET() {
     await connectDB();
 
     const rows = await User.find(
-      { "alumniProfile.isFeaturedAlumni": true },
+      { "alumniProfile.isFeaturedAlumni": true, "alumniProfile.privacySettings.publicProfile": { $ne: false }, },
       {
         fullName: 1,
-        profilePhoto: 1,
         "alumniProfile.graduationYear": 1,
         "alumniProfile.universityName": 1,
         "alumniProfile.currentPosition": 1,
@@ -80,7 +80,7 @@ export async function GET() {
         currentPosition: row.alumniProfile?.currentPosition ?? null,
         currentCompany: row.alumniProfile?.currentCompany ?? null,
         bio: row.alumniProfile?.bio ?? null,
-        avatar: row.profilePhoto ?? null,
+        avatar: publicStudentPhoto(row),
         isVerifiedAlumni: row.alumniProfile?.isVerifiedAlumni === true,
         verificationTier:
           row.alumniProfile?.verificationTier === "basic" ||

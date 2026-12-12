@@ -4,6 +4,7 @@ import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import { alumniCommunityActiveUserClause } from "@/lib/alumni/alumni-community-active";
 import { isAllowedAlumniMemoryImageUrl } from "@/lib/alumni/alumni-memory-url";
+import { publicStudentPhoto } from "@/lib/public-student-photo";
 import type { PublicAlumniMemoryShowcaseItem } from "@/lib/alumni/alumni-public-types";
 
 const privacySearchable = (): Record<string, unknown> => ({
@@ -70,7 +71,6 @@ export const listPublicAlumniMemoriesShowcase = async (limit = 8): Promise<Publi
       $project: {
         _id: 1,
         fullName: { $ifNull: ["$fullNameAr", { $ifNull: ["$fullNameEn", "$fullName"] }] },
-        profilePhoto: 1,
         graduationYear: "$alumniProfile.graduationYear",
         postId: "$alumniProfile.memoryPosts._id",
         imageUrl: "$alumniProfile.memoryPosts.imageUrl",
@@ -99,7 +99,7 @@ export const listPublicAlumniMemoriesShowcase = async (limit = 8): Promise<Publi
       ownerUserId: r._id.toString(),
       memoryPostId: r.postId.toString(),
       fullName: String(r.fullName || "").trim() || "—",
-      profilePhoto: r.profilePhoto ? String(r.profilePhoto) : null,
+      profilePhoto: publicStudentPhoto(r),
       imageUrl,
       caption: String(r.caption || "").trim(),
       graduationYear: gy,

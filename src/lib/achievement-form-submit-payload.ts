@@ -2,7 +2,7 @@
  * Builds the JSON body for POST/PUT /api/achievements from the same shape
  * `AchievementForm` passes to `onSubmit`. Used by student and admin manual flows.
  *
- * Images: new `File` values are uploaded via POST /api/uploads/image (Cloudinary);
+ * Images: new `File` values are uploaded via POST /api/uploads/image (R2);
  * stored in MongoDB as URL strings only, not base64.
  *
  * Attachments: new `File` values are uploaded via POST /api/uploads/attachment (R2).

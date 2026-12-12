@@ -7,6 +7,7 @@ import AlumniMentorshipRequest from "@/models/AlumniMentorshipRequest";
 import { computeAlumniBadges } from "@/lib/alumni/compute-alumni-badges";
 import { blockIneligibleStudentOnPublicCommunityApi } from "@/lib/alumni/public-community-session-guard";
 import { getAccountType } from "@/lib/account-type";
+import { publicStudentPhoto } from "@/lib/public-student-photo";
 import { redactAlumniProfileForPublic } from "@/lib/alumni/privacy";
 import { normalizeStudentPortfolioContentFromDoc } from "@/lib/student-portfolio-content";
 
@@ -110,7 +111,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
         id: uid.toString(),
         fullName: (row as any).fullName || "",
         accountType,
-        profilePhoto: (row as any).profilePhoto || null,
+        profilePhoto: publicStudentPhoto(row),
         alumniProfile: safe,
         createdAt: (row as any).createdAt ? new Date((row as any).createdAt).toISOString() : null,
         alumniTrustBadges,

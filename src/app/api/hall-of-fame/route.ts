@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkPublicReadRateLimit } from "@/lib/rate-limit";
+import { PUBLIC_HALL_MAX_PAGE_SIZE } from "@/lib/public-api-limits";
 import { buildHallOfFameStudents } from "@/lib/hall-of-fame-service";
 import type { HallTier } from "@/lib/hall-of-fame-level";
 
@@ -14,6 +16,8 @@ const TIER_SET = new Set<string>([
 ]);
 
 export async function GET(request: NextRequest) {
+  const limited = await checkPublicReadRateLimit(request, "/api/hall-of-fame");
+  if (limited) return limited;
   try {
     const sp = request.nextUrl.searchParams;
     const locale = sp.get("locale") === "en" ? "en" : "ar";
@@ -29,7 +33,7 @@ export async function GET(request: NextRequest) {
       minTier,
       search: sp.get("q") || undefined,
       page: Math.max(1, parseInt(sp.get("page") || "1", 10) || 1),
-      pageSize: Math.min(48, Math.max(6, parseInt(sp.get("pageSize") || "24", 10) || 24)),
+      pageSize: Math.min(PUBLIC_HALL_MAX_PAGE_SIZE, Math.max(6, parseInt(sp.get("pageSize") || "24", 10) || 24)),
     });
     return NextResponse.json(result);
   } catch (e) {

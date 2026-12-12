@@ -9,6 +9,11 @@ import {
   getR2Client,
   isR2Configured,
 } from "@/lib/r2";
+import {
+  buildPrivateFileKey,
+  getPrivateBucketName,
+  privateFileAppUrl,
+} from "@/lib/storage/private-files";
 
 export const runtime = "nodejs";
 
@@ -23,12 +28,14 @@ const OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 ]);
 
+const SAFE_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]);
+
 const isAllowedAttachmentMime = (mime: string): boolean => {
   const m = mime.trim().toLowerCase();
   if (!m) return false;
   if (m === "application/pdf" || m === "application/x-pdf") return true;
-  if (m.startsWith("image/")) return true;
-  if (m.startsWith("text/")) return true;
+  if (SAFE_IMAGE_MIMES.has(m)) return true;
+  if (m === "text/plain" || m === "text/csv") return true;
   return OFFICE_MIMES.has(m);
 };
 
@@ -57,6 +64,7 @@ type OkBody = {
   mimeType: string;
   size: number;
   provider: "r2";
+  private?: boolean;
 };
 
 export async function POST(request: NextRequest) {
@@ -106,29 +114,35 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const key = buildAchievementAttachmentR2Key(originalName);
-    const bucket = getR2BucketName();
-    const s3 = getR2Client();
+    const privateBucket = getPrivateBucketName();
+    const wantsPrivate = String(formData.get("purpose") || "").trim().toLowerCase() === "private";
+    // Falls back to the public bucket until R2_PRIVATE_BUCKET_NAME is configured.
+    const usePrivate = wantsPrivate && privateBucket !== null;
+    const userId = String((user as { _id?: unknown })._id ?? "");
 
-    await s3.send(
+    const key = usePrivate
+      ? buildPrivateFileKey(userId, originalName)
+      : buildAchievementAttachmentR2Key(originalName);
+
+    await getR2Client().send(
       new PutObjectCommand({
-        Bucket: bucket,
+        Bucket: usePrivate ? (privateBucket as string) : getR2BucketName(),
         Key: key,
         Body: buffer,
         ContentType: mimeType,
-        CacheControl: "public, max-age=31536000, immutable",
+        CacheControl: usePrivate ? "private, no-store" : "public, max-age=31536000, immutable",
       })
     );
 
-    const url = buildR2PublicObjectUrl(key);
     const body: OkBody = {
       ok: true,
-      url,
+      url: usePrivate ? privateFileAppUrl(key) : buildR2PublicObjectUrl(key),
       key,
       fileName: originalName,
       mimeType,
       size,
       provider: "r2",
+      private: usePrivate,
     };
 
     return NextResponse.json(body);

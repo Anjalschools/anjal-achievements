@@ -52,6 +52,11 @@ export const resolveAttachmentDisplayUrl = (storageKey: string): AttachmentDispl
     return { url: key, resolvable: true };
   }
 
+  // Private files are served through the authorized app proxy.
+  if (key.startsWith("/api/files/private?key=")) {
+    return { url: key, resolvable: true };
+  }
+
   if (isCloudinaryUrl(key)) {
     return { url: key, resolvable: true };
   }
