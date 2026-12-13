@@ -6,6 +6,7 @@ import "server-only";
 import { PDFParse } from "pdf-parse";
 import { assessPdfExtractedTextReliability } from "@/lib/achievement-attachment-normalization";
 import { debugAttachmentAiSnap } from "@/lib/achievement-attachment-ai-pipeline-debug";
+import { safeRemoteGet } from "@/lib/security/safe-remote-fetch";
 
 export const MAX_PDF_BYTES_FOR_ACHIEVEMENT_REVIEW = 5 * 1024 * 1024;
 /** Enough pages to include typical roster tables (e.g. page 4) while bounding cost. */
@@ -56,19 +57,24 @@ export async function fetchPdfBufferForAchievementReview(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 18_000);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      redirect: "follow",
-      headers: { Accept: "application/pdf,*/*" },
-    });
-    if (!res.ok) return { error: `http_${res.status}` };
-    const cl = res.headers.get("content-length");
-    if (cl && parseInt(cl, 10) > MAX_PDF_BYTES_FOR_ACHIEVEMENT_REVIEW) {
+    const res = await safeRemoteGet(url, { signal: ctrl.signal, accept: "application/pdf,*/*" });
+    if (res.status < 200 || res.status >= 300) {
+      res.stream.destroy();
+      return { error: `http_${res.status}` };
+    }
+    if ((res.contentLength ?? 0) > MAX_PDF_BYTES_FOR_ACHIEVEMENT_REVIEW) {
+      res.stream.destroy();
       return { error: "pdf_too_large" };
     }
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength > MAX_PDF_BYTES_FOR_ACHIEVEMENT_REVIEW) return { error: "pdf_too_large" };
-    return { buffer: Buffer.from(ab) };
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of res.stream) {
+      total += (chunk as Buffer).length;
+      // Leaving the loop destroys the stream.
+      if (total > MAX_PDF_BYTES_FOR_ACHIEVEMENT_REVIEW) return { error: "pdf_too_large" };
+      chunks.push(chunk as Buffer);
+    }
+    return { buffer: Buffer.concat(chunks) };
   } catch (e) {
     const msg = e instanceof Error ? e.message : "fetch_failed";
     return { error: msg };

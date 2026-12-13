@@ -5,6 +5,7 @@ import { Readable } from "stream";
 
 import type { AchievementAttachmentObject } from "@/lib/achievement-attachments";
 import { getR2BucketName, getR2Client, isR2Configured } from "@/lib/r2";
+import { safeRemoteGet } from "@/lib/security/safe-remote-fetch";
 
 export type PortfolioEvidenceStreamResult = {
   stream: Readable;
@@ -20,10 +21,15 @@ const openR2AttachmentStream = async (
   key: string
 ): Promise<{ stream: Readable; contentLength?: number }> => {
   if (!isR2Configured()) throw new Error("R2_NOT_CONFIGURED");
+  const objectKey = key.replace(/^\/+/, "");
+  // The bucket holds more than evidence (backups and the like); never publish outside achievement uploads.
+  if (!objectKey.startsWith("achievements/") || objectKey.split("/").includes("..")) {
+    throw new Error("EVIDENCE_SOURCE_UNAVAILABLE");
+  }
   const response = await getR2Client().send(
     new GetObjectCommand({
       Bucket: getR2BucketName(),
-      Key: key.replace(/^\/+/, ""),
+      Key: objectKey,
     })
   );
   if (!isReadableBody(response.Body)) throw new Error("R2_OBJECT_EMPTY");
@@ -33,17 +39,12 @@ const openR2AttachmentStream = async (
 const openRemoteUrlStream = async (
   url: string
 ): Promise<{ stream: Readable; contentLength?: number; contentType?: string }> => {
-  const response = await fetch(url, { redirect: "follow" });
-  if (!response.ok || !response.body) {
+  const response = await safeRemoteGet(url);
+  if (response.status < 200 || response.status >= 300) {
+    response.stream.destroy();
     throw new Error("EVIDENCE_FETCH_FAILED");
   }
-  const stream = Readable.fromWeb(response.body as import("stream/web").ReadableStream);
-  const contentLengthHeader = response.headers.get("content-length");
-  const contentLength =
-    contentLengthHeader && /^\d+$/.test(contentLengthHeader)
-      ? Number(contentLengthHeader)
-      : undefined;
-  const contentType = response.headers.get("content-type") || undefined;
+  const { stream, contentLength, contentType } = response;
   return { stream, contentLength, contentType };
 };
 

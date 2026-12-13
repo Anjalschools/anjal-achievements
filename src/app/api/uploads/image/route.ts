@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const key = buildAchievementImageR2Key(sniffed.ext);
+    const key = buildAchievementImageR2Key(sniffed.ext, String((user as { _id?: unknown })._id ?? ""));
     await getR2Client().send(
       new PutObjectCommand({
         Bucket: getR2BucketName(),

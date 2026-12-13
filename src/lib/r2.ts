@@ -26,24 +26,28 @@ const safeFileExtension = (originalName: string): string => {
   return raw;
 };
 
-/** Object key: achievements/attachments/{yyyy}/{mm}/{random}{ext} */
-export const buildAchievementAttachmentR2Key = (originalFilename: string): string => {
+/** `u-{userId}/` segment that records who uploaded an object. */
+const ownerSegment = (ownerUserId?: string): string =>
+  ownerUserId && /^[a-f0-9]{24}$/i.test(ownerUserId) ? `u-${ownerUserId.toLowerCase()}/` : "";
+
+/** Object key: achievements/attachments/[u-{userId}/]{yyyy}/{mm}/{random}{ext} */
+export const buildAchievementAttachmentR2Key = (originalFilename: string, ownerUserId?: string): string => {
   const now = new Date();
   const yyyy = String(now.getUTCFullYear());
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
   const id = randomBytes(16).toString("hex");
   const ext = safeFileExtension(originalFilename);
-  return `achievements/attachments/${yyyy}/${mm}/${id}${ext}`;
+  return `achievements/attachments/${ownerSegment(ownerUserId)}${yyyy}/${mm}/${id}${ext}`;
 };
 
-/** Object key: achievements/images/{yyyy}/{mm}/{random}{ext} (ext comes from sniffed content). */
-export const buildAchievementImageR2Key = (ext: string): string => {
+/** Object key: achievements/images/[u-{userId}/]{yyyy}/{mm}/{random}{ext} (ext comes from sniffed content). */
+export const buildAchievementImageR2Key = (ext: string, ownerUserId?: string): string => {
   const now = new Date();
   const yyyy = String(now.getUTCFullYear());
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
   const id = randomBytes(16).toString("hex");
   const safeExt = /^\.[a-z0-9]{1,5}$/.test(ext) ? ext : ".bin";
-  return `achievements/images/${yyyy}/${mm}/${id}${safeExt}`;
+  return `achievements/images/${ownerSegment(ownerUserId)}${yyyy}/${mm}/${id}${safeExt}`;
 };
 
 /** Object key: home-gallery/{albumKey}/{yyyy}/{mm}/{random}{ext} */
