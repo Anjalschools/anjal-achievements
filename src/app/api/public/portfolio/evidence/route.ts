@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Readable } from "stream";
 
 import { authorizePortfolioEvidenceAccess } from "@/lib/portfolio/portfolio-evidence-access";
+import { isAllowedAttachmentMime, isInlineSafeMime } from "@/lib/uploads/attachment-mime";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -29,9 +30,13 @@ export async function GET(request: NextRequest) {
     }
 
     const fileName = sanitizeFileName(access.fileName);
+    // The stored or remote type is not trusted: anything a browser could execute is downloaded as bytes.
+    const inlineSafe = isInlineSafeMime(access.contentType);
+    const knownType = inlineSafe || isAllowedAttachmentMime(access.contentType.split(";")[0]);
     const headers: Record<string, string> = {
-      "Content-Type": access.contentType,
-      "Content-Disposition": `${disposition}; filename="${encodeURIComponent(fileName)}"`,
+      "Content-Type": knownType ? access.contentType : "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `${inlineSafe ? disposition : "attachment"}; filename="${encodeURIComponent(fileName)}"`,
       "Cache-Control": "private, no-store, max-age=0",
     };
     if (access.contentLength !== undefined && access.contentLength > 0) {

@@ -19,6 +19,7 @@ export const applyDefaultShowInPublicPortfolioWhenPublished = (
 const attachmentHasUndecidedPublicVisibility = (raw: unknown): boolean => {
   if (typeof raw === "string") return true;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  if ((raw as { approved?: unknown }).approved === false) return false;
   if (!Object.prototype.hasOwnProperty.call(raw, "showInPublicPortfolio")) return true;
   const value = (raw as { showInPublicPortfolio?: unknown }).showInPublicPortfolio;
   return value === undefined || value === null;

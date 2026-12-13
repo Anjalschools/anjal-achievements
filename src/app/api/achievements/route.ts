@@ -26,7 +26,12 @@ import {
   isAchievementCertificateEligible,
   resolveCertificateUiStatus,
 } from "@/lib/certificate-eligibility";
-import { serializeAttachmentsForStudentApi } from "@/lib/achievement-attachments";
+import { applyStoredEvidenceDecisions, serializeAttachmentsForStudentApi } from "@/lib/achievement-attachments";
+import {
+  acceptStudentAttachments,
+  FOREIGN_UPLOAD_ERROR,
+  isAcceptableStudentImage,
+} from "@/lib/achievement-upload-policy";
 import {
   normalizeAchievementPayload,
   validateNormalizedPayload,
@@ -238,6 +243,14 @@ export async function POST(request: NextRequest) {
           ? (normalized.customAchievementName?.trim() || normalized.achievementName)
           : normalized.achievementName || normalized.customAchievementName || "Achievement";
 
+    const uploaderId = String(currentUser._id);
+    const acceptedAttachments = normalized.attachments
+      ? acceptStudentAttachments(normalized.attachments, [], uploaderId)
+      : undefined;
+    if (acceptedAttachments === null || !isAcceptableStudentImage(normalized.image || "", {}, uploaderId)) {
+      return NextResponse.json({ error: "Validation failed", errors: [FOREIGN_UPLOAD_ERROR] }, { status: 400 });
+    }
+
     const comparableForDup = resolveComparableAchievementNameForDuplicate({
       achievementName: normalized.achievementName,
       customAchievementName: normalized.customAchievementName,
@@ -401,7 +414,8 @@ export async function POST(request: NextRequest) {
     if (normalized.description) achievementData.description = normalized.description;
     if (normalized.image) achievementData.image = normalized.image;
     if (normalized.imagePublicId) achievementData.imagePublicId = normalized.imagePublicId;
-    if (normalized.attachments) achievementData.attachments = normalized.attachments;
+    // Students cannot approve or publish their own evidence.
+    if (acceptedAttachments) achievementData.attachments = applyStoredEvidenceDecisions(acceptedAttachments, []);
     if (typeof body.certificateNumber === "string" && body.certificateNumber.trim()) {
       achievementData.certificateNumber = body.certificateNumber.trim();
     }

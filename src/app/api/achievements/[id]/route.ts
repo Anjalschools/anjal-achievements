@@ -25,7 +25,12 @@ import {
 } from "@/lib/achievement-snapshot";
 import { notifyReviewersAchievementUpdatedForReview } from "@/lib/reviewer-notifications";
 import { buildStudentAchievementDetailPayload } from "@/lib/achievement-detail-response";
-import { normalizeAttachmentsArray } from "@/lib/achievement-attachments";
+import { applyStoredEvidenceDecisions, normalizeAttachmentsArray } from "@/lib/achievement-attachments";
+import {
+  acceptStudentAttachments,
+  FOREIGN_UPLOAD_ERROR,
+  isAcceptableStudentImage,
+} from "@/lib/achievement-upload-policy";
 import { mergeResubmitWorkflowState } from "@/lib/achievement-workflow-state";
 import { perfElapsed, perfLog, perfNow } from "@/lib/perf-debug";
 import { actorFromUser, logAuditEvent } from "@/lib/audit-log-service";
@@ -205,8 +210,15 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const imagePublicId = hasOwn("imagePublicId")
       ? String(body.imagePublicId || "").trim() || undefined
       : (existing.imagePublicId as string | undefined);
-    const attachments = Array.isArray(body.attachments)
-      ? normalizeAttachmentsArray(body.attachments)
+    const uploaderId = String(currentUser._id);
+    const acceptedAttachments = Array.isArray(body.attachments)
+      ? acceptStudentAttachments(normalizeAttachmentsArray(body.attachments), existing.attachments, uploaderId)
+      : undefined;
+    if (acceptedAttachments === null || !isAcceptableStudentImage(image, existing, uploaderId)) {
+      return NextResponse.json({ error: "Validation failed", errors: [FOREIGN_UPLOAD_ERROR] }, { status: 400 });
+    }
+    const attachments = acceptedAttachments
+      ? applyStoredEvidenceDecisions(acceptedAttachments, existing.attachments)
       : normalizeAttachmentsArray(existing.attachments || []);
     const hasEvidence = Boolean(evidenceUrl || evidenceFileName || image || attachments.length > 0);
     const requiresCommitteeReview = evidenceRequiredMode === "skipped";

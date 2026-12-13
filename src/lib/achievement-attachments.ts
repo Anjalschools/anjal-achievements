@@ -119,8 +119,9 @@ export const coerceAttachmentForStorage = (raw: unknown): AchievementAttachmentO
           ? Number(sizeRaw.trim())
           : undefined;
     if (size !== undefined) out.size = size;
-    if (o.approved === true) out.approved = true;
-    if (o.showInPublicPortfolio === true) out.showInPublicPortfolio = true;
+    // An explicit false is an admin decision: dropping it would make hidden evidence look unreviewed.
+    if (typeof o.approved === "boolean") out.approved = o.approved;
+    if (typeof o.showInPublicPortfolio === "boolean") out.showInPublicPortfolio = o.showInPublicPortfolio;
     const categoryRaw = o.evidenceCategory;
     if (categoryRaw === "certificate" || categoryRaw === "photo" || categoryRaw === "document") {
       out.evidenceCategory = categoryRaw;
@@ -139,6 +140,41 @@ export const normalizeAttachmentsArray = (raw: unknown): AchievementAttachmentOb
     if (c) out.push(c);
   }
   return out;
+};
+
+const isHiddenByDecision = (a: AchievementAttachmentObject): boolean =>
+  a.approved === false || a.showInPublicPortfolio === false;
+
+/** The entry already on the record for this file (same key or URL); a hidden match wins. */
+export const findStoredAttachment = (
+  item: AchievementAttachmentObject,
+  stored: unknown
+): AchievementAttachmentObject | undefined => {
+  const matches = normalizeAttachmentsArray(stored).filter(
+    (k) => (item.key && k.key === item.key) || k.url === item.url
+  );
+  // If anything that matches was hidden, stay hidden.
+  return matches.find(isHiddenByDecision) ?? matches[0];
+};
+
+/**
+ * For attachments arriving in a student request: visibility flags are never taken from the request.
+ * A file already on the record (same key or URL) keeps its stored data and decision; a new one is
+ * left undecided. Pass an empty `stored` when the record is being created.
+ */
+export const applyStoredEvidenceDecisions = (
+  incoming: AchievementAttachmentObject[],
+  stored: unknown
+): AchievementAttachmentObject[] => {
+  return incoming.map((item) => {
+    const match = findStoredAttachment(item, stored);
+    if (match) {
+      const evidenceCategory = item.evidenceCategory ?? match.evidenceCategory;
+      return evidenceCategory ? { ...match, evidenceCategory } : { ...match };
+    }
+    const { approved: _approved, showInPublicPortfolio: _show, ...rest } = item;
+    return rest;
+  });
 };
 
 /** Serialize for student GET: URL strings (forms + legacy) + rich items for UI. */

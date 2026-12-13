@@ -14,30 +14,11 @@ import {
   getPrivateBucketName,
   privateFileAppUrl,
 } from "@/lib/storage/private-files";
+import { isAllowedAttachmentMime } from "@/lib/uploads/attachment-mime";
 
 export const runtime = "nodejs";
 
 const MAX_BYTES = 10 * 1024 * 1024;
-
-const OFFICE_MIMES = new Set([
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-]);
-
-const SAFE_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]);
-
-const isAllowedAttachmentMime = (mime: string): boolean => {
-  const m = mime.trim().toLowerCase();
-  if (!m) return false;
-  if (m === "application/pdf" || m === "application/x-pdf") return true;
-  if (SAFE_IMAGE_MIMES.has(m)) return true;
-  if (m === "text/plain" || m === "text/csv") return true;
-  return OFFICE_MIMES.has(m);
-};
 
 const inferMimeFromFileName = (name: string): string => {
   const lower = name.trim().toLowerCase();
@@ -122,7 +103,7 @@ export async function POST(request: NextRequest) {
 
     const key = usePrivate
       ? buildPrivateFileKey(userId, originalName)
-      : buildAchievementAttachmentR2Key(originalName);
+      : buildAchievementAttachmentR2Key(originalName, userId);
 
     await getR2Client().send(
       new PutObjectCommand({
