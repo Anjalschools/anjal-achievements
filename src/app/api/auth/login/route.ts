@@ -8,11 +8,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { warnSecurityEvent } from "@/lib/security-log";
 import { getAccountType } from "@/lib/account-type";
 import { escapeRegExp } from "@/lib/search/query-normalizer";
-import {
-  isSessionSecretConfigured,
-  SESSION_MAX_AGE_SECONDS,
-  writeSessionCookie,
-} from "@/lib/session-token";
+import { isSessionSecretConfigured, writeSessionCookie } from "@/lib/session-token";
 
 const loginSafeDiag = () => ({
   hasNextAuthSecret: Boolean(process.env.NEXTAUTH_SECRET?.trim()),
@@ -130,16 +126,6 @@ export async function POST(request: NextRequest) {
 
     const tCookie = perfNow();
     writeSessionCookie(response.cookies, String(user._id), hash);
-
-    if (user.fullName) {
-      response.cookies.set("userFullName", user.fullName, {
-        path: "/",
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: SESSION_MAX_AGE_SECONDS,
-        httpOnly: false,
-      });
-    }
 
     perfElapsed("login:sessionCookies", tCookie);
     perfLog("login:done");

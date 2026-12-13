@@ -5,19 +5,21 @@
  * issued and nothing is accepted.
  *
  * Each token also carries a fingerprint of the account's password hash, so changing or
- * resetting a password ends every session issued before it.
+ * resetting a password ends every session issued before it, and a random session id that
+ * logout records as revoked.
  */
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 
 export const SESSION_COOKIE_NAME = "session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 export const MIN_SESSION_SECRET_LENGTH = 32;
 
 /** Cookies written by earlier releases; never read, only expired. */
-const RETIRED_COOKIE_NAMES = ["userId", "userEmail"] as const;
+const RETIRED_COOKIE_NAMES = ["userId", "userEmail", "userFullName"] as const;
 
 type SessionPayload = {
   sub: string;
+  sid: string;
   pv: string;
   exp: number;
 };
@@ -43,6 +45,7 @@ export const createSessionToken = (userId: string, passwordHash: string): string
   if (!secret) throw new Error("SESSION_SECRET_UNAVAILABLE");
   const payload: SessionPayload = {
     sub: userId,
+    sid: randomBytes(16).toString("base64url"),
     pv: hmac(secret, "session-credential", passwordHash),
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
   };
@@ -61,7 +64,7 @@ export const verifySessionToken = (token: string | undefined): SessionPayload | 
 
   try {
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as SessionPayload;
-    if (typeof payload.sub !== "string" || typeof payload.pv !== "string") return null;
+    if ([payload.sub, payload.sid, payload.pv].some((v) => typeof v !== "string")) return null;
     if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
     return payload;
   } catch {
@@ -102,6 +105,5 @@ export const writeSessionCookie = (cookies: CookieWriter, userId: string, passwo
 
 export const clearSessionCookies = (cookies: CookieWriter) => {
   cookies.set(SESSION_COOKIE_NAME, "", { ...baseCookieOptions(), httpOnly: true, maxAge: 0 });
-  cookies.set("userFullName", "", { ...baseCookieOptions(), httpOnly: false, maxAge: 0 });
   expireRetiredCookies(cookies);
 };

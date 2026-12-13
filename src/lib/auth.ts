@@ -3,7 +3,11 @@ import connectDB, { logDbReadyState } from "@/lib/mongodb";
 import User from "@/models/User";
 import mongoose from "mongoose";
 import { perfElapsed, perfLog, perfNow } from "@/lib/perf-debug";
-import { getCachedDbUser, setCachedDbUser } from "@/lib/auth-session-cache";
+import {
+  getCachedDbUser,
+  invalidateSessionUserCache,
+  setCachedDbUser,
+} from "@/lib/auth-session-cache";
 import {
   isSessionSecretConfigured,
   SESSION_COOKIE_NAME,
@@ -31,12 +35,17 @@ const dbFailLog = (phase: string, error: unknown) => {
   });
 };
 
-type CachedSession = { user: Record<string, unknown>; passwordHash: string };
+type CachedSession = {
+  user: Record<string, unknown>;
+  passwordHash: string;
+  revokedIds: string[];
+};
 
 /**
  * Get the current user from the signed session cookie.
  * Returns a lean user record (no Mongoose document overhead, no passwordHash) or null.
- * Only active accounts with an unexpired session matching their current password pass.
+ * Only active accounts with an unexpired, unrevoked session matching their current
+ * password pass. Identity and role come from the database, never from the cookie.
  */
 export async function getCurrentDbUser() {
   try {
@@ -61,6 +70,7 @@ export async function getCurrentDbUser() {
     const hit = getCachedDbUser(ck) as CachedSession | undefined;
     // On a mismatch fall through to the database: the password may have just changed.
     if (hit && sessionMatchesPasswordHash(session.pv, hit.passwordHash)) {
+      if (hit.revokedIds.includes(session.sid)) return null;
       perfLog("auth:session:cacheHit", { key: "id" });
       return hit.user as unknown as InstanceType<typeof User>;
     }
@@ -75,17 +85,24 @@ export async function getCurrentDbUser() {
 
     try {
       const t1 = perfNow();
-      const row = await User.findById(session.sub).select("+passwordHash -__v").lean();
+      const row = await User.findById(session.sub)
+        .select("+passwordHash +revokedSessions -__v")
+        .lean();
       perfElapsed("auth:session:userLookupById", t1);
       if (!row) return null;
 
-      const { passwordHash, ...user } = row as unknown as Record<string, unknown>;
+      const { passwordHash, revokedSessions, ...user } = row as unknown as Record<string, unknown>;
       const hash = String(passwordHash || "");
-      if (user.status !== "active" || !sessionMatchesPasswordHash(session.pv, hash)) {
+      const revokedIds = ((revokedSessions ?? []) as { sid: string }[]).map((r) => r.sid);
+      if (
+        user.status !== "active" ||
+        revokedIds.includes(session.sid) ||
+        !sessionMatchesPasswordHash(session.pv, hash)
+      ) {
         perfLog("auth:session:revoked");
         return null;
       }
-      setCachedDbUser(ck, { user, passwordHash: hash });
+      setCachedDbUser(ck, { user, passwordHash: hash, revokedIds });
       return user as unknown as InstanceType<typeof User>;
     } catch (error) {
       dbFailLog("findById", error);
@@ -100,4 +117,25 @@ export async function getCurrentDbUser() {
     });
     return null;
   }
+}
+
+/**
+ * Make a session unusable server-side, so a copy of its cookie stops working after logout.
+ * Other sessions of the same account are not affected.
+ */
+export async function revokeSessionToken(token: string | undefined): Promise<void> {
+  const session = verifySessionToken(token);
+  if (!session || !mongoose.Types.ObjectId.isValid(session.sub)) return;
+
+  await connectDB();
+  // Entries for already-expired tokens are dead weight; drop them as we go.
+  await User.updateOne(
+    { _id: session.sub },
+    { $pull: { revokedSessions: { exp: { $lt: new Date() } } } }
+  );
+  await User.updateOne(
+    { _id: session.sub },
+    { $push: { revokedSessions: { sid: session.sid, exp: new Date(session.exp * 1000) } } }
+  );
+  invalidateSessionUserCache(session.sub);
 }

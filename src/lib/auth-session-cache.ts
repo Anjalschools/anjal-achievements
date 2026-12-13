@@ -1,9 +1,9 @@
 /**
  * Short-lived in-memory cache for getCurrentDbUser() to cut repeated Mongo lookups
- * within the same Node process (dev / long-running server). Serverless still benefits
- * from warm invocations handling multiple auth checks in one request lifecycle.
+ * during one page load. Kept short because changes made by another process (a second
+ * instance or a script) are only seen once an entry expires.
  */
-const TTL_MS = 7 * 60 * 1000; // 7 minutes
+const TTL_MS = 30 * 1000;
 
 type CachedUser = Record<string, unknown> | null;
 

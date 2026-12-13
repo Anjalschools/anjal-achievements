@@ -42,6 +42,8 @@ export type AppSessionProfile = {
 type AppSessionValue = {
   profile: AppSessionProfile | null;
   loading: boolean;
+  /** The server answered 401: there is no valid session. */
+  signedOut: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -53,6 +55,7 @@ export const useAppSessionOptional = (): AppSessionValue | null => useContext(Ap
 export const AppSessionProvider = ({ children }: { children: ReactNode }) => {
   const [profile, setProfile] = useState<AppSessionProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signedOut, setSignedOut] = useState(false);
   const didInitRef = useRef(false);
   const inflightRef = useRef<Promise<void> | null>(null);
 
@@ -65,6 +68,7 @@ export const AppSessionProvider = ({ children }: { children: ReactNode }) => {
           cache: "no-store",
           credentials: "include",
         });
+        setSignedOut(res.status === 401);
         if (!res.ok) {
           setProfile(null);
           return;
@@ -136,9 +140,10 @@ export const AppSessionProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       profile,
       loading,
+      signedOut,
       refresh,
     }),
-    [profile, loading, refresh]
+    [profile, loading, signedOut, refresh]
   );
 
   return <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>;

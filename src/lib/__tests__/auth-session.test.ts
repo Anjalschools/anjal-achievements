@@ -28,7 +28,13 @@ vi.mock("@/models/User", () => {
       findById: (id: string) => query(rows.get(id)),
       findOne: ({ email }: { email: string }) =>
         query([...rows.values()].find((r) => r.email === email)),
-      updateOne: async () => ({}),
+      updateOne: async ({ _id }: { _id: string }, update: { $push?: { revokedSessions?: unknown } }) => {
+        const row = rows.get(String(_id));
+        if (row && update.$push?.revokedSessions) {
+          row.revokedSessions = [...((row.revokedSessions as unknown[]) ?? []), update.$push.revokedSessions];
+        }
+        return {};
+      },
     },
   };
 });
@@ -184,5 +190,94 @@ describe("login and logout", () => {
   it("expires the session cookie on logout", async () => {
     const response = await logout(new NextRequest("http://localhost/api/auth/logout", { method: "POST" }));
     expect(response.cookies.get("session")).toMatchObject({ value: "", maxAge: 0 });
+  });
+});
+
+describe("account state, roles and tampering", () => {
+  it.each(["inactive", "suspended"])("does not let a %s account sign in", async (status) => {
+    rows.get(ADMIN_ID)!.status = status;
+    const response = await login(loginRequest("correct-test-password"));
+    expect(response.status).toBe(403);
+    expect(response.cookies.get("session")).toBeUndefined();
+  });
+
+  it.each(["student", "admin", "judge", "supervisor", "schoolAdmin", "teacher"])(
+    "signs in a %s and takes the role from the database",
+    async (role) => {
+      rows.get(ADMIN_ID)!.role = role;
+      const response = await login(loginRequest("correct-test-password"));
+      jar.set("session", response.cookies.get("session")!.value);
+      expect((await getCurrentDbUser())?.role).toBe(role);
+    }
+  );
+
+  it("ignores identity and role cookies sent alongside a valid session", async () => {
+    jar.set("session", createSessionToken(STUDENT_ID, "hash-v1"));
+    jar.set("userId", ADMIN_ID);
+    jar.set("userEmail", "admin@example.test");
+    jar.set("role", "admin");
+    const user = await getCurrentDbUser();
+    expect(user).toMatchObject({ _id: STUDENT_ID, role: "student" });
+  });
+
+  it.each(["role", "exp"])("rejects a payload whose %s was edited", async (field) => {
+    const [body, signature] = createSessionToken(STUDENT_ID, "hash-v1").split(".");
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString());
+    const edited = Buffer.from(
+      JSON.stringify({ ...payload, [field]: field === "role" ? "admin" : payload.exp + 999 })
+    ).toString("base64url");
+    jar.set("session", `${edited}.${signature}`);
+    expect(await getCurrentDbUser()).toBeNull();
+  });
+
+  it.each(["", ".", "..", "not-a-token", "%%%.%%%", "a".repeat(5000)])(
+    "rejects a corrupt cookie (case %#)",
+    async (value) => {
+      jar.set("session", value);
+      expect(await getCurrentDbUser()).toBeNull();
+    }
+  );
+
+  it("fails closed in production without a secret", async () => {
+    signIn();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    expect(await getCurrentDbUser()).toBeNull();
+    expect((await login(loginRequest("correct-test-password"))).status).toBe(503);
+  });
+
+  it("marks the session cookie Secure in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const response = await login(loginRequest("correct-test-password"));
+    expect(response.cookies.get("session")).toMatchObject({ secure: true, path: "/" });
+  });
+});
+
+describe("logout revokes the session server-side", () => {
+  const logoutWith = (token: string) => {
+    const request = new NextRequest("http://localhost/api/auth/logout", { method: "POST" });
+    request.cookies.set("session", token);
+    return logout(request);
+  };
+
+  it("rejects a copy of the token afterwards, even if the user was cached", async () => {
+    const token = createSessionToken(ADMIN_ID, "hash-v1");
+    const otherDevice = createSessionToken(ADMIN_ID, "hash-v1");
+    jar.set("session", token);
+    expect(await currentUserId()).toBe(ADMIN_ID);
+
+    await logoutWith(token);
+
+    expect(await getCurrentDbUser()).toBeNull();
+    clearAllSessionUserCache();
+    expect(await getCurrentDbUser()).toBeNull();
+    jar.set("session", otherDevice);
+    expect(await currentUserId()).toBe(ADMIN_ID);
+    expect(await getCurrentDbUser()).not.toHaveProperty("revokedSessions");
+  });
+
+  it("writes nothing for a forged token", async () => {
+    await logoutWith("forged.token");
+    expect(rows.get(ADMIN_ID)).not.toHaveProperty("revokedSessions");
   });
 });
