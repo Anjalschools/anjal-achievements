@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import connectDB from "@/lib/mongodb";
+import { invalidateSessionUserCache } from "@/lib/auth-session-cache";
 import User from "@/models/User";
 import PasswordResetToken from "@/models/PasswordResetToken";
 import { checkRouteRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
@@ -115,6 +116,7 @@ export async function POST(request: NextRequest) {
     const passwordHash = await bcrypt.hash(password, 10);
 
     await User.updateOne({ _id: record.userId }, { $set: { passwordHash, mustChangePassword: false } });
+    invalidateSessionUserCache(String(record.userId));
     await PasswordResetToken.deleteMany({ userId: record.userId });
 
     return NextResponse.json({ ok: true, message: "تم تحديث كلمة المرور. يمكنك تسجيل الدخول الآن." });

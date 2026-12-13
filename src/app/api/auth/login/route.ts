@@ -8,6 +8,11 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { warnSecurityEvent } from "@/lib/security-log";
 import { getAccountType } from "@/lib/account-type";
 import { escapeRegExp } from "@/lib/search/query-normalizer";
+import {
+  isSessionSecretConfigured,
+  SESSION_MAX_AGE_SECONDS,
+  writeSessionCookie,
+} from "@/lib/session-token";
 
 const loginSafeDiag = () => ({
   hasNextAuthSecret: Boolean(process.env.NEXTAUTH_SECRET?.trim()),
@@ -27,6 +32,14 @@ export async function POST(request: NextRequest) {
     });
     if (rateLimitResult) {
       return rateLimitResult;
+    }
+
+    if (!isSessionSecretConfigured()) {
+      console.error("[login:misconfigured] NEXTAUTH_SECRET is missing or too short");
+      return NextResponse.json(
+        { ok: false, code: "AUTH_NOT_CONFIGURED", message: "Login is unavailable" },
+        { status: 503 }
+      );
     }
 
     perfLog("login:start");
@@ -115,40 +128,17 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
 
-    const sessionCookieOpts = {
-      path: "/",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax" as const,
-      maxAge: 60 * 60 * 24 * 7,
-    };
-
     const tCookie = perfNow();
-    try {
-      response.cookies.set("userId", String(user._id), {
-        ...sessionCookieOpts,
-        httpOnly: true,
-      });
+    writeSessionCookie(response.cookies, String(user._id), hash);
 
-      response.cookies.set("userEmail", user.email, {
-        ...sessionCookieOpts,
-        httpOnly: true,
+    if (user.fullName) {
+      response.cookies.set("userFullName", user.fullName, {
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: SESSION_MAX_AGE_SECONDS,
+        httpOnly: false,
       });
-
-      if (user.fullName) {
-        response.cookies.set("userFullName", user.fullName, {
-          ...sessionCookieOpts,
-          httpOnly: false,
-        });
-      }
-
-      console.log("[jwt:create]", { success: true, userId: String(user._id) });
-    } catch (cookieErr) {
-      const e = cookieErr instanceof Error ? cookieErr : new Error(String(cookieErr));
-      console.error("[jwt:create:failed]", {
-        message: e.message,
-        userId: String(user._id),
-      });
-      throw cookieErr;
     }
 
     perfElapsed("login:sessionCookies", tCookie);

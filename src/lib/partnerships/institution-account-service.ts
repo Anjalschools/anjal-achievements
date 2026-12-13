@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import type { NextRequest } from "next/server";
 import connectDB from "@/lib/mongodb";
+import { invalidateSessionUserCache } from "@/lib/auth-session-cache";
 import PartnerOrganization from "@/models/PartnerOrganization";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
@@ -197,6 +198,7 @@ export const setInstitutionAccountStatus = async (input: {
   const before = { status: user.status };
   user.status = input.status;
   await user.save();
+  invalidateSessionUserCache(String(user._id));
 
   await logAuditEvent({
     actionType: input.status === "active" ? "institution_account_activated" : "institution_account_suspended",
@@ -237,6 +239,7 @@ export const resetInstitutionAccountPassword = async (input: {
   if (input.tempPassword.length < 8) throw new Error("Temporary password must be at least 8 characters");
   user.passwordHash = await bcrypt.hash(input.tempPassword, 10);
   await user.save();
+  invalidateSessionUserCache(String(user._id));
 
   await logAuditEvent({
     actionType: "institution_account_password_reset",

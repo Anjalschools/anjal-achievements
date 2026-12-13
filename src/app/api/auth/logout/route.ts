@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clearSessionCookies } from "@/lib/session-token";
 
 export const dynamic = "force-dynamic";
 
@@ -8,15 +9,7 @@ export async function POST(request: NextRequest) {
     { status: 200 }
   );
 
-  const cookieBase = {
-    path: "/" as const,
-    maxAge: 0,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-  };
-  response.cookies.set("userId", "", { ...cookieBase, httpOnly: true });
-  response.cookies.set("userEmail", "", { ...cookieBase, httpOnly: true });
-  response.cookies.set("userFullName", "", { ...cookieBase, httpOnly: false });
+  clearSessionCookies(response.cookies);
 
   return response;
 }
