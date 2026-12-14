@@ -88,11 +88,11 @@ describe("hall-of-fame routes", () => {
 
 describe("Portfolio and QR verification are untouched", () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+  // training-certificates/[id] is rate limited on purpose; see training-certificate-public.test.ts
   const files = [
     "src/app/api/public/portfolio/evidence/route.ts",
     "src/lib/portfolio/portfolio-evidence-access.ts",
     "src/app/api/certificates/verify/[id]/route.ts",
-    "src/app/api/training-certificates/[id]/route.ts",
   ];
   it("do not depend on the photo gate or public-read rate limiter (the portfolio service uses the gate by design; covered in the alumni test)", () => {
     for (const f of files) {

@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
-import connectDB, { getMongoHostForLogs, pingMongo } from "@/lib/mongodb";
+import connectDB, { pingMongo } from "@/lib/mongodb";
+import { rejectUnauthorizedDiagnostics } from "@/lib/service-auth";
 
 export const runtime = "nodejs";
+// Without this the production build prerenders the anonymous 404 and the token never works.
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const token = process.env.AUTH_HEALTH_TOKEN?.trim();
-  const auth = request.headers.get("authorization")?.trim();
-  const expected = token ? `Bearer ${token}` : null;
-
-  const isDev = process.env.NODE_ENV !== "production";
-  if (!isDev && token && auth !== expected) {
-    return NextResponse.json({ ok: false, code: "FORBIDDEN" }, { status: 403 });
-  }
+  const denied = rejectUnauthorizedDiagnostics(request);
+  if (denied) return denied;
 
   let ping = false;
   try {
@@ -22,14 +19,9 @@ export async function GET(request: NextRequest) {
     ping = false;
   }
 
-  const uri = process.env.MONGODB_URI?.trim() ?? "";
-  const host = uri ? getMongoHostForLogs(uri) : "(unset)";
-
   return NextResponse.json({
     ok: ping,
     readyState: mongoose.connection.readyState,
-    dbName: mongoose.connection.name ?? null,
-    host,
     nodeEnv: process.env.NODE_ENV ?? null,
     ping,
   });

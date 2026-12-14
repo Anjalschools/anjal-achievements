@@ -1,29 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rejectUnauthorizedDiagnostics } from "@/lib/service-auth";
 
 export const runtime = "nodejs";
-
-const stripTrailingSlash = (s: string): string => s.replace(/\/$/, "");
+// Without this the production build prerenders the anonymous 404 and the token never works.
+export const dynamic = "force-dynamic";
 
 /**
- * Protected diagnostics: set AUTH_HEALTH_TOKEN on Render and send:
- *   Authorization: Bearer <AUTH_HEALTH_TOKEN>
- * In development, allowed without token.
+ * Production: requires `Authorization: Bearer <AUTH_HEALTH_TOKEN>`, else 404.
+ * Reports presence flags only, never values.
  */
 export async function GET(request: NextRequest) {
-  const token = process.env.AUTH_HEALTH_TOKEN?.trim();
-  const auth = request.headers.get("authorization")?.trim();
-  const expected = token ? `Bearer ${token}` : null;
-
-  const isDev = process.env.NODE_ENV !== "production";
-  if (!isDev && token && auth !== expected) {
-    return NextResponse.json({ ok: false, code: "FORBIDDEN" }, { status: 403 });
-  }
+  const denied = rejectUnauthorizedDiagnostics(request);
+  if (denied) return denied;
 
   const hasMongoUri = Boolean(process.env.MONGODB_URI?.trim());
   const hasNextAuthSecret = Boolean(process.env.NEXTAUTH_SECRET?.trim());
   const hasNextAuthUrl = Boolean(process.env.NEXTAUTH_URL?.trim());
-  const raw = process.env.NEXTAUTH_URL?.trim() || "";
-  const nextAuthUrl = raw ? stripTrailingSlash(raw) : "";
 
   return NextResponse.json({
     ok: true,
@@ -31,6 +23,5 @@ export async function GET(request: NextRequest) {
     hasNextAuthUrl,
     hasMongoUri,
     nodeEnv: process.env.NODE_ENV ?? null,
-    nextAuthUrl: nextAuthUrl || null,
   });
 }
