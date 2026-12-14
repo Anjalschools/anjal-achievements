@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import connectDB from "@/lib/mongodb";
+import { invalidateSessionUserCache } from "@/lib/auth-session-cache";
 import User from "@/models/User";
 import type { IUser } from "@/models/User";
 import Achievement from "@/models/Achievement";
@@ -433,6 +434,7 @@ export const adminUpdateUser = async (
   }
 
   await User.updateOne({ _id: id }, updatePayload);
+  invalidateSessionUserCache(id);
   if (input.role !== undefined) {
     queueHomeStatsRefresh();
   }
@@ -449,6 +451,7 @@ export const adminSetUserPassword = async (id: string, password: string, actorId
   if (!u) throw new Error("User not found");
   const passwordHash = await bcrypt.hash(password, 10);
   await User.updateOne({ _id: id }, { $set: { passwordHash } });
+  invalidateSessionUserCache(id);
   void actorId;
 };
 
@@ -461,6 +464,7 @@ export const adminSetUserStatus = async (
   if (id === actorId && status !== "active") throw new Error("You cannot deactivate your own account");
   await connectDB();
   const r = await User.updateOne({ _id: id }, { $set: { status } });
+  invalidateSessionUserCache(id);
   if (r.matchedCount === 0) throw new Error("User not found");
 };
 
@@ -493,6 +497,7 @@ export const adminDeleteUser = async (id: string, actorId: string): Promise<void
     throw err;
   }
   const r = await User.deleteOne({ _id: id });
+  invalidateSessionUserCache(id);
   if (r.deletedCount === 0) throw new Error("User not found");
   queueHomeStatsRefresh();
 };

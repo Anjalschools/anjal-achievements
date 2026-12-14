@@ -22,12 +22,16 @@ const AppShell = ({ children }: AppShellProps) => {
   const isArabic = locale === "ar";
   const pathname = usePathname();
   const router = useRouter();
-  const { profile, loading: sessionLoading } = useAppSession();
+  const { profile, loading: sessionLoading, signedOut } = useAppSession();
 
   const userName = profile?.username || "";
   const userFullName = profile?.fullNameAr || profile?.fullName || "";
   const userEmail = profile?.email || "";
   const userAvatar = profile?.profilePhoto;
+
+  useEffect(() => {
+    if (!sessionLoading && signedOut) router.replace("/login");
+  }, [sessionLoading, signedOut, router]);
 
   useEffect(() => {
     if (sessionLoading) return;

@@ -414,6 +414,12 @@ const UserSchema: Schema = new Schema(
       type: String,
       trim: true,
     },
+    /** Sessions ended by logout before their expiry (see auth.ts). */
+    revokedSessions: {
+      type: [{ _id: false, sid: { type: String }, exp: { type: Date } }],
+      select: false,
+      default: undefined,
+    },
     passwordHash: {
       type: String,
       required: true,

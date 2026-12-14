@@ -1,6 +1,7 @@
 /**
  * One-time environment validation at Node startup (instrumentation).
- * This app uses cookie sessions (userId / userEmail), not NextAuth — NEXTAUTH_* are optional unless you add NextAuth later.
+ * This app uses its own signed cookie sessions, not NextAuth. NEXTAUTH_SECRET is the signing
+ * secret for those sessions (see session-token.ts); without it nobody can sign in.
  */
 
 const stripTrailingSlash = (s: string): string => s.replace(/\/$/, "");
@@ -30,6 +31,12 @@ export const runEnvCheckOnce = (): void => {
 
   if (!hasMongoUri) {
     throw new Error("[env-check] MONGODB_URI is required");
+  }
+
+  if ((process.env.NEXTAUTH_SECRET?.trim().length ?? 0) < 32) {
+    console.error(
+      "[env-check] NEXTAUTH_SECRET must be set (at least 32 characters); sign-in is disabled until it is"
+    );
   }
 
   /** Misconfiguration: NextAuth-style URL without secret (would break real NextAuth; harmless for cookie-only app) */

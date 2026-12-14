@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revokeSessionToken } from "@/lib/auth";
+import { clearSessionCookies, SESSION_COOKIE_NAME } from "@/lib/session-token";
 
 export const dynamic = "force-dynamic";
 
@@ -8,15 +10,13 @@ export async function POST(request: NextRequest) {
     { status: 200 }
   );
 
-  const cookieBase = {
-    path: "/" as const,
-    maxAge: 0,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-  };
-  response.cookies.set("userId", "", { ...cookieBase, httpOnly: true });
-  response.cookies.set("userEmail", "", { ...cookieBase, httpOnly: true });
-  response.cookies.set("userFullName", "", { ...cookieBase, httpOnly: false });
+  try {
+    await revokeSessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  } catch (error) {
+    // Still sign this browser out; the token itself then lives until it expires.
+    console.error("[logout:revoke_failed]", error instanceof Error ? error.message : "unknown");
+  }
+  clearSessionCookies(response.cookies);
 
   return response;
 }

@@ -9,6 +9,7 @@ import { computeAlumniProfileCompletionPct } from "@/lib/alumni/compute-profile-
 import { normalizeGrade, getGradeLabel } from "@/constants/grades";
 import { perfElapsed, perfLog, perfNow } from "@/lib/perf-debug";
 import { invalidateSessionUserCache } from "@/lib/auth-session-cache";
+import { writeSessionCookie } from "@/lib/session-token";
 import {
   mergeNotificationPrefs,
   mergePrivacyPrefs,
@@ -401,7 +402,7 @@ export async function PUT(request: NextRequest) {
       privacyPreferences?: Record<string, boolean>;
     };
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       id: user._id.toString(),
       accountType: getAccountType(user as IUser),
       fullName: user.fullName,
@@ -442,6 +443,11 @@ export async function PUT(request: NextRequest) {
           : null,
       alumniActivationStatus: (user as IUser).alumniProfile?.alumniActivationStatus || null,
     });
+    // A password change ends every earlier session, so keep this one signed in.
+    if (typeof updateData.passwordHash === "string") {
+      writeSessionCookie(response.cookies, user._id.toString(), updateData.passwordHash);
+    }
+    return response;
   } catch (error: any) {
     console.error("Error updating user profile:", error);
 
