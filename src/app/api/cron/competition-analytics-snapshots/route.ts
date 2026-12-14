@@ -8,6 +8,7 @@ import { verifyCompetitionSnapshotIntegrity } from "@/lib/competition/ops/snapsh
 import { logSnapshotGenerationIntel } from "@/lib/competition-intelligence-debug";
 import { withCronLock } from "@/lib/resilience/cron-lock";
 import { DEFAULT_CRON_TIMEOUT_MS, withTimeout } from "@/lib/resilience/query-safety";
+import { rejectUnauthorizedCron } from "@/lib/service-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,14 +22,8 @@ const LOCK_TTL_MS = 110_000;
  * Authorization: Bearer CRON_SECRET
  */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 503 });
-  }
-  const auth = request.headers.get("authorization") || "";
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauthorized = rejectUnauthorizedCron(request);
+  if (unauthorized) return unauthorized;
 
   const locked = await withCronLock(JOB_KEY, LOCK_TTL_MS, "/api/cron/competition-analytics-snapshots", async () => {
     await connectDB();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import { runExecutiveSnapshotBatch } from "@/lib/analytics/server/analytics-snapshot-orchestrator";
+import { rejectUnauthorizedCron } from "@/lib/service-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,14 +12,8 @@ const JOB_KEY = "executive-analytics-snapshots";
  * Precomputed executive intelligence snapshots — Render Cron Job only (Bearer CRON_SECRET).
  */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 503 });
-  }
-  const auth = request.headers.get("authorization")?.trim();
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauthorized = rejectUnauthorizedCron(request);
+  if (unauthorized) return unauthorized;
 
   const t0 = Date.now();
   try {

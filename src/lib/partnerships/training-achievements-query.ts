@@ -6,6 +6,10 @@ import TrainingCompletionRecord from "@/models/TrainingCompletionRecord";
 import TrainingOpportunity from "@/models/TrainingOpportunity";
 import { UI_CATEGORY_SUMMER_TRAINING } from "@/constants/achievement-special-categories";
 import { formatCertificateDisplayId } from "@/lib/certificate-verify-lookup";
+import {
+  isCertificateVerificationChainOk,
+  type AchievementCertificateLike,
+} from "@/lib/certificate-eligibility";
 
 export const listTrainingAchievementsDashboard = async () => {
   await connectDB();
@@ -104,49 +108,41 @@ export const listTrainingAchievementsDashboard = async () => {
   };
 };
 
+/** Verification token (48 hex chars) or certificate UUID; both are unguessable. */
+const TRAINING_CERTIFICATE_ID_RE = /^[A-Za-z0-9-]{16,128}$/;
+
+/**
+ * Public view of an issued training certificate. Anonymous callers receive this object,
+ * so it must never carry database ids, the verification token or the stored snapshot.
+ * Returns `null` for every certificate that is not currently valid.
+ */
 export const getTrainingCertificatePayload = async (rawId: string) => {
-  await connectDB();
   const id = String(rawId || "").trim();
-  if (!id) return null;
+  if (!TRAINING_CERTIFICATE_ID_RE.test(id)) return null;
+  await connectDB();
 
-  let achievement = mongoose.Types.ObjectId.isValid(id)
-    ? await Achievement.findById(id).lean()
-    : null;
-
-  if (!achievement) {
-    achievement = await Achievement.findOne({
-      certificateVerificationToken: id,
-      achievementType: UI_CATEGORY_SUMMER_TRAINING,
-    }).lean();
-  }
-
-  if (!achievement) {
-    achievement = await Achievement.findOne({ certificateId: id, achievementType: UI_CATEGORY_SUMMER_TRAINING }).lean();
-  }
+  const achievement = await Achievement.findOne({
+    achievementType: UI_CATEGORY_SUMMER_TRAINING,
+    $or: [{ certificateVerificationToken: id }, { certificateId: id }],
+  })
+    .select(
+      "status pendingReReview certificateIssued certificateRevokedAt certificateId organization achievementYear"
+    )
+    .lean();
 
   if (!achievement) return null;
-  if (String(achievement.achievementType || "") !== UI_CATEGORY_SUMMER_TRAINING) return null;
+  if (!isCertificateVerificationChainOk(achievement as AchievementCertificateLike)) return null;
 
-  const record = await TrainingCompletionRecord.findOne({ achievementId: achievement._id }).lean();
+  const record = await TrainingCompletionRecord.findOne({ achievementId: achievement._id })
+    .select("organizationName volunteerHours trainingStartDate trainingEndDate academicYear")
+    .lean();
 
   return {
-    achievementId: String(achievement._id),
     certificateType: "Training Certificate",
-    certificateIssued: achievement.certificateIssued === true,
-    certificateId: achievement.certificateId ? String(achievement.certificateId) : null,
+    certificateIssued: true,
     certificateDisplayId: achievement.certificateId
       ? formatCertificateDisplayId(String(achievement.certificateId))
       : null,
-    verificationToken: achievement.certificateVerificationToken
-      ? String(achievement.certificateVerificationToken)
-      : null,
-    verifyPath: achievement.certificateVerificationToken
-      ? `/verify/certificate/${String(achievement.certificateVerificationToken)}`
-      : achievement.certificateId
-        ? `/certificates/verify/${String(achievement.certificateId)}`
-        : null,
-    certificateSnapshot: achievement.certificateSnapshot || null,
-    studentId: achievement.userId ? String(achievement.userId) : null,
     organizationName: record?.organizationName || achievement.organization || "",
     volunteerHours: record?.volunteerHours ?? null,
     trainingStartDate: record?.trainingStartDate

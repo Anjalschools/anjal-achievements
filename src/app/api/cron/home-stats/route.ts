@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateHomeStats } from "@/lib/home-stats-service";
+import { rejectUnauthorizedCron } from "@/lib/service-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -9,14 +10,8 @@ export const revalidate = 0;
  * Set CRON_SECRET and call with: Authorization: Bearer <CRON_SECRET>
  */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 503 });
-  }
-  const auth = request.headers.get("authorization") || "";
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauthorized = rejectUnauthorizedCron(request);
+  if (unauthorized) return unauthorized;
   try {
     await updateHomeStats();
     return NextResponse.json({ ok: true });

@@ -3,19 +3,14 @@ import { startDisasterRecoveryBackupJob } from "@/lib/disaster-recovery/dr-backu
 import { auditActorFromUser, logBackupAuditEvent } from "@/lib/backup/backup-audit";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import { rejectUnauthorizedCron } from "@/lib/service-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 503 });
-  }
-  const auth = request.headers.get("authorization") || "";
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauthorized = rejectUnauthorizedCron(request);
+  if (unauthorized) return unauthorized;
 
   const actorUserId = process.env.SYSTEM_ADMIN_USER_ID?.trim();
   if (!actorUserId) {
