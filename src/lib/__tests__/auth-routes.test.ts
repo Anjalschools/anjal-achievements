@@ -65,10 +65,10 @@ beforeAll(async () => {
   for (const area of PROTECTED_AREAS) {
     for (const file of walk(path.join(apiRoot, area)).filter((f) => f.endsWith("route.ts"))) {
       if (PUBLIC_ROUTE_FILES.some((publicFile) => file.endsWith(publicFile))) continue;
-      const module = (await import(/* @vite-ignore */ file)) as Record<string, Handler | undefined>;
+      const routeModule = (await import(/* @vite-ignore */ file)) as Record<string, Handler | undefined>;
       const route = path.relative(apiRoot, path.dirname(file));
       for (const method of METHODS) {
-        const run = module[method];
+        const run = routeModule[method];
         if (run) handlers.push({ label: `${method} /api/${route}`, area, method, run });
       }
     }
