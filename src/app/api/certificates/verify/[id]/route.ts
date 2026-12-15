@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import {
   buildCertificateVerifyPublicPayload,
+  isCertificateDisplayId,
   lookupAchievementForCertificateVerification,
 } from "@/lib/certificate-verify-lookup";
 
@@ -28,7 +29,7 @@ const failureMessage = (reason: string | undefined, locale: "ar" | "en") => {
 
 /**
  * GET /api/certificates/verify/:id
- * id = verification token (QR), CERT-2026-XXXXXX display id, or certificate UUID.
+ * id = verification token (QR) or certificate UUID. The printed CERT-2026-XXXXXX number is refused.
  */
 export async function GET(request: NextRequest, { params }: RouteParams) {
   const raw = params.id?.trim();
@@ -44,14 +45,30 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   const locale = locParam === "en" ? "en" : "ar";
 
   try {
+    // The printed number is not a public lookup key. The answer is the same for every such input,
+    // existing or not, and no query runs, so it cannot be used to probe or enumerate certificates.
+    if (isCertificateDisplayId(raw)) {
+      return NextResponse.json({
+        valid: false,
+        code: "printed_number_unavailable",
+        message:
+          locale === "ar"
+            ? "التحقق بالرقم المطبوع متوقف مؤقتًا. امسح رمز QR المطبوع على الشهادة أو افتح رابط التحقق الخاص بها"
+            : "Verification by printed number is temporarily unavailable. Scan the QR code on the certificate or open its verification link",
+      });
+    }
+
     await connectDB();
     const result = await lookupAchievementForCertificateVerification(raw);
 
     if (!result.ok) {
+      // Holders of an unguessable link may learn that their certificate was revoked or replaced;
+      // a certificate that was never approved looks the same as one that does not exist.
+      const code = result.reason === "invalid_chain" ? "not_found" : result.reason;
       return NextResponse.json({
         valid: false,
-        code: result.reason,
-        message: failureMessage(result.reason, locale),
+        code,
+        message: failureMessage(code, locale),
       });
     }
 

@@ -18,10 +18,17 @@ export const formatCertificateDisplayId = (certificateId: string | undefined | n
 
 const DISPLAY_CERT_RE = /^CERT[\s-]*2026[\s-]*([0-9A-Fa-f]{6})$/i;
 
+/**
+ * True for the printed CERT-2026-XXXXXX form. It is only 6 hex characters, so it is not
+ * accepted as a public lookup key (it would let anyone enumerate certificates and read
+ * student names). It stays a label printed on the certificate; see
+ * `lookupAchievementForCertificateVerification`.
+ */
+export const isCertificateDisplayId = (raw: string): boolean =>
+  DISPLAY_CERT_RE.test(String(raw || "").trim());
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export type CertificateVerifyLookupFailure =
   | { ok: false; reason: "not_found" | "superseded" | "revoked" | "invalid_chain" };
@@ -33,13 +40,15 @@ export type CertificateVerifyLookupSuccess = {
 };
 
 /**
- * Resolve achievement by verification token, friendly CERT-2026-XXXXXX id, or raw certificate UUID.
+ * Resolve achievement by verification token (the QR link, including superseded ones, which are
+ * reported as such) or by raw certificate UUID. The printed CERT-2026-XXXXXX number is
+ * deliberately NOT resolved here: it is guessable, so it is refused before any query runs.
  */
 export const lookupAchievementForCertificateVerification = async (
   raw: string
 ): Promise<CertificateVerifyLookupFailure | CertificateVerifyLookupSuccess> => {
   const id = String(raw || "").trim();
-  if (!id) {
+  if (!id || isCertificateDisplayId(id)) {
     return { ok: false, reason: "not_found" };
   }
 
@@ -53,23 +62,6 @@ export const lookupAchievementForCertificateVerification = async (
 
   if (doc) {
     tokenUsed = id;
-  }
-
-  if (!doc) {
-    const displayMatch = id.match(DISPLAY_CERT_RE);
-    if (displayMatch) {
-      const suf = displayMatch[1].toUpperCase();
-      const prefixRe = new RegExp(`^${escapeRegex(suf)}`, "i");
-      const candidates = await Achievement.find({
-        certificateId: prefixRe,
-        certificateIssued: true,
-      })
-        .select(ACHIEVEMENT_VERIFY_SELECT)
-        .sort({ certificateIssuedAt: -1 })
-        .limit(5)
-        .lean();
-      doc = candidates[0] || null;
-    }
   }
 
   if (!doc && UUID_RE.test(id)) {
