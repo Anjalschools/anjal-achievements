@@ -318,7 +318,7 @@ export default async function VerifyCertificatePage({ params }: PageProps) {
           <AppreciationCertificate
             content={certificateContent}
             verifyPath={verifyPath}
-            certificateId={typeof d.certificateId === "string" ? d.certificateId : String(doc._id)}
+            certificateId={certId}
           />
         </section>
       </div>
