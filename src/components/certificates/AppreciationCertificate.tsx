@@ -88,10 +88,13 @@ type AppreciationCertificateProps = {
 const DYNAMIC = "font-bold text-[#c80000]";
 const STATIC = "text-neutral-900";
 
-/** Display-only friendly ID; UUID remains in props/API for verification. */
+/** Display-only friendly ID. Accepts a raw id or an already formatted display id (idempotent). */
+const DISPLAY_ID_RE = /^CERT-\d{4}-[0-9A-F]{6}$/;
 const formatCertificateId = (id?: string | null): string => {
   if (!id || !String(id).trim()) return "CERT-2026-000000";
-  return `CERT-2026-${String(id).trim().slice(0, 6).toUpperCase()}`;
+  const v = String(id).trim();
+  if (DISPLAY_ID_RE.test(v)) return v;
+  return `CERT-2026-${v.slice(0, 6).toUpperCase()}`;
 };
 
 /**
