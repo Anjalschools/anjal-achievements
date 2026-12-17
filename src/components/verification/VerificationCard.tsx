@@ -88,6 +88,7 @@ const VerificationCard = ({
   data,
   valid,
   errorMessage,
+  errorCode,
   verifyUrl,
   onCopy,
   copyDone,
@@ -95,6 +96,22 @@ const VerificationCard = ({
   onShare,
 }: VerificationCardProps) => {
   const isAr = locale === "ar";
+
+  if (errorCode === "printed_number_unavailable") {
+    // Not a verdict on the certificate, so it must not read as "invalid".
+    return (
+      <div
+        className="mx-auto w-full max-w-[600px] rounded-xl border-2 border-amber-200 bg-white p-8 text-center shadow-md md:p-10"
+        dir={isAr ? "rtl" : "ltr"}
+        role="status"
+      >
+        <h2 className="text-xl font-bold text-amber-800 md:text-2xl">
+          {isAr ? "التحقق بالرقم المطبوع غير متاح" : "Verification by printed number is unavailable"}
+        </h2>
+        <p className="mt-4 text-sm leading-relaxed text-neutral-600 md:text-base">{errorMessage}</p>
+      </div>
+    );
+  }
 
   if (!valid || !data) {
     return (
