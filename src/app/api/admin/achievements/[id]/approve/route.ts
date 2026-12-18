@@ -11,6 +11,7 @@ import { achievementDisplayTitle, createStudentNotification } from "@/lib/studen
 import { tryIssueCertificateForAchievementDoc } from "@/lib/certificate-issue";
 import { normalizeAchievementAdminMongooseDoc } from "@/lib/achievement-admin-normalize";
 import {
+  assertAchievementInReviewerScope,
   assertDomainReviewerMayDecide,
   assertExpectedStatus,
   reviewErrorStatus,
@@ -43,6 +44,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     assertExpectedStatus(doc.get("status"), body.expectedStatus);
     assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
+    assertAchievementInReviewerScope(gate.user.role, doc);
     const previousStatus = String(doc.get("status") || "");
     // Optimistic concurrency: save() fails with VersionError if another reviewer changed the doc.
     doc.increment();

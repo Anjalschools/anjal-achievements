@@ -83,6 +83,9 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
   englishReviewer: DOMAIN_REVIEWER_PERMISSIONS,
   scienceReviewer: DOMAIN_REVIEWER_PERMISSIONS,
   technicalReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  mathReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  talentReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  studentGuidanceReviewer: DOMAIN_REVIEWER_PERMISSIONS,
 };
 
 export const getRolePermissions = (

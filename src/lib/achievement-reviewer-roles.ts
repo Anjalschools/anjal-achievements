@@ -49,7 +49,7 @@ export const isTrainingInstitutionRole = (role: string | undefined | null): bool
   String(role || "").trim() === TRAINING_INSTITUTION_ROLE;
 
 /**
- * Domain reviewers (sports / cultural-Arabic / English / science). Deliberately NOT part of
+ * Domain reviewers (the eight supervisor roles, one scope per domain group). Deliberately NOT part of
  * ACHIEVEMENT_REVIEWER_ROLES_LIST: generic reviewer APIs deny them unless a route opts in
  * (see `requireAchievementReviewer({ allowDomainReviewer: true })`).
  */

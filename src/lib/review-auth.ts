@@ -21,7 +21,7 @@ export type ReviewerGate =
 
 export type ReviewerGateOptions = {
   /**
-   * Domain reviewers (sports / cultural-Arabic / English / science) are denied by default.
+   * Domain reviewers (the eight supervisor roles) are denied by default.
    * Only the review routes (list, detail, approve, revision, reject) opt in; those routes apply
    * the domain filter server-side via `buildAchievementAccessFilter`.
    */

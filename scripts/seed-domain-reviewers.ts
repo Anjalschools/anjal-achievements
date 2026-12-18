@@ -1,6 +1,7 @@
 /**
- * Create the five specialised supervisor accounts (idempotent):
- *   supervisor.sports, supervisor.science, supervisor.culture, supervisor.english, supervisor.technical
+ * Create the eight specialised supervisor accounts (idempotent):
+ *   supervisor.sports, supervisor.science, supervisor.math, supervisor.culture, supervisor.english,
+ *   supervisor.technical, supervisor.talent, supervisor.studentGuidance
  *
  *   npx tsx scripts/seed-domain-reviewers.ts            # dry run: no database connection, no password needed
  *   SUPERVISOR_INITIAL_PASSWORD='…' npx tsx scripts/seed-domain-reviewers.ts --apply   # local / test DB only

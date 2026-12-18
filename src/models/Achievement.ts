@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { REVIEW_DOMAINS } from "@/lib/achievement-review-domains";
 import type { AchievementAttachmentStored } from "@/lib/achievement-attachments";
 
 export type StudentSnapshotStatus = "current" | "alumni" | "external";
@@ -283,7 +284,7 @@ const AchievementSchema: Schema = new Schema(
     },
     reviewDomain: {
       type: String,
-      enum: ["english", "math", "arabic", "science", "technical", "cultural", "sportsArts"],
+      enum: [...REVIEW_DOMAINS],
       index: true,
     },
     reviewSubcategory: {

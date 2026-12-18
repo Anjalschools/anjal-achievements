@@ -33,12 +33,12 @@ const seed = (store: ReviewerSeedStore, o: { repair?: boolean; initialPassword?:
   seedDomainReviewers(store, fastHash, { initialPassword: PW, ...o });
 
 describe("domain reviewer seed", () => {
-  it("provisions all five supervisor accounts with the agreed usernames, active, forced password change", async () => {
+  it("provisions all eight supervisor accounts with the agreed usernames, active, forced password change", async () => {
     const { users, store } = memoryStore();
     const res = await seed(store);
-    expect(res.map((r) => r.outcome)).toEqual(Array(5).fill("created"));
+    expect(res.map((r) => r.outcome)).toEqual(Array(8).fill("created"));
     expect(users.map((u) => u.username).sort()).toEqual(
-      ["supervisor.culture", "supervisor.english", "supervisor.science", "supervisor.sports", "supervisor.technical"]
+      ["supervisor.culture", "supervisor.english", "supervisor.math", "supervisor.science", "supervisor.sports", "supervisor.studentGuidance", "supervisor.talent", "supervisor.technical"]
     );
     const roleByName = Object.fromEntries(users.map((u) => [u.username, u.role]));
     expect(roleByName).toEqual({
@@ -47,13 +47,16 @@ describe("domain reviewer seed", () => {
       "supervisor.culture": "culturalArabicReviewer",
       "supervisor.english": "englishReviewer",
       "supervisor.technical": "technicalReviewer",
+      "supervisor.math": "mathReviewer",
+      "supervisor.talent": "talentReviewer",
+      "supervisor.studentGuidance": "studentGuidanceReviewer",
     });
     for (const u of users) {
       expect(domainsForReviewerRole(u.role).length).toBeGreaterThan(0);
       expect(u.status).toBe("active");
       expect(u.mustChangePassword).toBe(true);
     }
-    expect(new Set(users.map((u) => u.studentId)).size).toBe(5);
+    expect(new Set(users.map((u) => u.studentId)).size).toBe(8);
   });
 
   it("hashes the shared initial password (bcrypt) and never exposes it in results, rows or logs", async () => {
@@ -70,8 +73,8 @@ describe("domain reviewer seed", () => {
         expect(await bcrypt.compare(PW, String(u.passwordHash))).toBe(true);
         expect(JSON.stringify(u)).not.toContain(PW);
       }
-      // distinct salts: the five hashes differ even though the password is shared
-      expect(new Set(users.map((u) => u.passwordHash)).size).toBe(5);
+      // distinct salts: the eight hashes differ even though the password is shared
+      expect(new Set(users.map((u) => u.passwordHash)).size).toBe(8);
       expect(JSON.stringify(res)).not.toContain(PW);
       expect(res.every((r) => !("temporaryPassword" in r))).toBe(true);
       expect(logs.join("\n")).not.toContain(PW);
@@ -86,7 +89,7 @@ describe("domain reviewer seed", () => {
     const hashes = users.map((u) => u.passwordHash);
     const again = await seed(store, { initialPassword: `Qq8#${crypto.randomBytes(9).toString("hex")}` });
     expect(again.every((r) => r.outcome === "exists_ok")).toBe(true);
-    expect(users).toHaveLength(5);
+    expect(users).toHaveLength(8);
     expect(users.map((u) => u.passwordHash)).toEqual(hashes);
   });
 
@@ -127,7 +130,7 @@ describe("domain reviewer seed", () => {
       expect(validateInitialPassword(process.env[INITIAL_PASSWORD_ENV])).toEqual({ ok: true });
       const { users, store } = memoryStore();
       await seed(store, { initialPassword: process.env[INITIAL_PASSWORD_ENV] });
-      expect(users).toHaveLength(5);
+      expect(users).toHaveLength(8);
     });
 
     it("the source tree hard-codes no password: the seed files only reference the env variable", async () => {
@@ -199,7 +202,7 @@ describe("domain reviewer seed", () => {
     users[1].status = "inactive";
     const before = JSON.stringify(users);
     const res = await seed(store);
-    expect(res.map((r) => r.outcome)).toEqual(["needs_repair", "needs_repair", "exists_ok", "exists_ok", "exists_ok"]);
+    expect(res.map((r) => r.outcome)).toEqual(["needs_repair", "needs_repair", "exists_ok", "exists_ok", "exists_ok", "exists_ok", "exists_ok", "exists_ok"]);
     expect(JSON.stringify(users)).toBe(before);
   });
 

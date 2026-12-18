@@ -1,4 +1,4 @@
-import { validateReviewClassification } from "@/lib/achievement-review-domains";
+import { applyExplicitReviewDomain, validateReviewClassification } from "@/lib/achievement-review-domains";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
@@ -289,12 +289,19 @@ export async function POST(request: NextRequest) {
     if (!reviewClass.ok) {
       return NextResponse.json({ error: reviewClass.error }, { status: 400 });
     }
-    // A NEW achievement must carry a valid main review domain (sub-category only with sportsArts, checked above).
-    if (!reviewClass.reviewDomain) {
-      return NextResponse.json({ error: "reviewDomain is required" }, { status: 400 });
-    }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
+    // Owner-approved decision rules beat the browser's choice; a conflict stays unclassified (admin only).
+    const enforcedClass = applyExplicitReviewDomain(reviewClass, {
+      achievementType: normalized.achievementType,
+      achievementCategory: normalized.achievementCategory,
+      achievementName: finalAchievementName,
+      inferredField: resolvedInferredField,
+    });
+    // A NEW achievement must carry a valid main review domain unless a decision rule decides it (sub-category only with sportsArts, checked above).
+    if (enforcedClass.source === "chosen" && !enforcedClass.reviewDomain) {
+      return NextResponse.json({ error: "reviewDomain is required" }, { status: 400 });
+    }
 
     const validationErrors = validateNormalizedPayload(normalized);
     if (validationErrors.length > 0) {
@@ -357,10 +364,10 @@ export async function POST(request: NextRequest) {
       resultType: normalized.resultType,
       inferredField: resolvedInferredField,
       // Required and validated above for new achievements.
-      ...(reviewClass.reviewDomain
+      ...(enforcedClass.reviewDomain
         ? {
-            reviewDomain: reviewClass.reviewDomain,
-            reviewSubcategory: reviewClass.reviewSubcategory ?? null,
+            reviewDomain: enforcedClass.reviewDomain,
+            reviewSubcategory: enforcedClass.reviewSubcategory,
           }
         : {}),
       score: scoreResult.score,

@@ -2,6 +2,7 @@ import {
   buildAdminResponsibleMongoFilter,
   buildDomainMongoFilter,
   buildSubcategoryMongoFilter,
+  buildUnclassifiedMongoFilter,
   domainsForReviewerRole,
   isDomainReviewerRole,
   isReviewDomain,
@@ -26,8 +27,13 @@ export type ReviewListFilterInput = {
   subcategory?: string | null;
   dateFrom?: string | null;
   dateTo?: string | null;
-  /** "all" | one of the five reviewer roles | "admin" */
+  /** "all" | one of the reviewer roles | "admin" */
   reviewer?: string | null;
+  /**
+   * True when the caller is a domain supervisor. Supervisors may never filter on, or see, unclassified
+   * rows (they are admin only), so the "unclassified" domain is refused for them.
+   */
+  viewerIsDomainReviewer?: boolean;
 };
 
 export type ReviewListFilterResult =
@@ -50,8 +56,13 @@ export const buildReviewListFilters = (input: ReviewListFilterInput): ReviewList
 
   const domain = clean(input.domain);
   if (domain && domain !== "all") {
-    if (!isReviewDomain(domain)) return { ok: false, error: "Invalid domain" };
-    parts.push(buildDomainMongoFilter(domain));
+    if (domain === "unclassified") {
+      if (input.viewerIsDomainReviewer === true) return { ok: false, error: "Invalid domain" };
+      parts.push(buildUnclassifiedMongoFilter());
+    } else {
+      if (!isReviewDomain(domain)) return { ok: false, error: "Invalid domain" };
+      parts.push(buildDomainMongoFilter(domain));
+    }
   }
 
   const sub = clean(input.subcategory);

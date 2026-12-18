@@ -140,6 +140,7 @@ export async function GET(request: NextRequest) {
       dateTo: searchParams.get("dateTo"),
       reviewer: searchParams.get("reviewer"),
       subcategory: searchParams.get("subcategory"),
+      viewerIsDomainReviewer: isDomainReviewerRole(gate.user.role),
     });
     if (!extra.ok) {
       return NextResponse.json({ error: extra.error }, { status: 400 });

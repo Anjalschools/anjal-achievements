@@ -66,6 +66,39 @@ export const assertDomainReviewerMayDecide = (
     throw new ReviewStatusGuardError();
 };
 
+/** The loaded achievement is not in the supervisor's domain scope (mapped to 403 by routes). */
+export class ReviewScopeError extends Error {
+  constructor() {
+    super("Forbidden");
+    this.name = "ReviewScopeError";
+  }
+}
+
+/**
+ * Domain reviewers only: re-check, on the document that is about to be saved, that its resolved domain
+ * belongs to the reviewer's role. The gate already checked scope with a separate query; this closes the
+ * window in which the achievement could be re-classified between that check and the save. Unclassified
+ * rows (no domain) are never in any supervisor's scope. Admin and other roles are unaffected.
+ */
+export const assertAchievementInReviewerScope = (
+  role: unknown,
+  doc: { get: (k: string) => unknown },
+): void => {
+  if (!isDomainReviewerRole(role)) return;
+  const domain = resolveReviewDomain({
+    reviewDomain: doc.get("reviewDomain"),
+    reviewSubcategory: doc.get("reviewSubcategory"),
+    inferredField: doc.get("inferredField"),
+    domain: doc.get("domain"),
+    olympiadField: doc.get("olympiadField"),
+    achievementClassification: doc.get("achievementClassification"),
+    achievementType: doc.get("achievementType"),
+    achievementName: doc.get("achievementName"),
+    achievementCategory: doc.get("achievementCategory"),
+  });
+  if (!domain || !domainsForReviewerRole(role).includes(domain)) throw new ReviewScopeError();
+};
+
 /** The mandatory audit row could not be written; the decision has NOT been applied. */
 export class ReviewAuditError extends Error {
   constructor() {
@@ -132,6 +165,7 @@ export const recordReviewDecision = async (
       achievementClassification: a.get("achievementClassification"),
       achievementType: a.get("achievementType"),
       achievementName: a.get("achievementName"),
+      achievementCategory: a.get("achievementCategory"),
     };
     const role = String(input.user.role || "");
     const u = input.user as unknown as {
@@ -227,6 +261,7 @@ export const dropVoidedDecisions = <
 export const reviewErrorStatus = (
   e: unknown,
 ): { status: number; error: string } | null => {
+  if (e instanceof ReviewScopeError) return { status: 403, error: "Forbidden" };
   if (e instanceof ReviewStatusGuardError)
     return {
       status: 409,

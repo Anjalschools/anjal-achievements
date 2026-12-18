@@ -5,6 +5,7 @@ import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { mergeReturnedForRevisionWorkflowState } from "@/lib/achievement-workflow-state";
 import {
+  assertAchievementInReviewerScope,
   assertDomainReviewerMayDecide,
   assertExpectedStatus,
   reviewErrorStatus,
@@ -42,6 +43,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     assertExpectedStatus(doc.get("status"), body.expectedStatus);
     assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
+    assertAchievementInReviewerScope(gate.user.role, doc);
     const previousStatus = String(doc.get("status") || "");
     doc.increment();
 
