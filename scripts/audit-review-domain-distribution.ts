@@ -2,8 +2,13 @@
  * READ-ONLY audit: how legacy achievements distribute over the seven review domains, how many are
  * unclassified, and how many rest on low-certainty evidence. Prints counts only (no names, no ids).
  *
- *   npx tsx scripts/audit-review-domain-distribution.ts                 # local database only
- *   npx tsx scripts/audit-review-domain-distribution.ts --allow-remote  # ONLY with explicit approval
+ *   npx tsx scripts/audit-review-domain-distribution.ts                 # local MONGODB_URI only
+ *   AUDIT_MONGODB_URI=... AUDIT_DB_NAME=... AUDIT_CONFIRM_READONLY=yes \
+ *     npx tsx scripts/audit-review-domain-distribution.ts               # remote, read-only user only
+ *
+ * The application's MONGODB_URI is never used for a remote database. For a remote database the connected
+ * user must hold no write/admin privilege (connectionStatus is checked) or the script aborts. Mongoose
+ * index/collection auto-creation is disabled so nothing is attempted besides find().
  *
  * Never writes: it uses a find() cursor with a projection and nothing else.
  */
@@ -11,7 +16,7 @@ import path from "path";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import Achievement from "../src/models/Achievement";
-import { isLocalMongoUri } from "../src/lib/domain-reviewer-seed";
+import { findWriteActions, resolveAuditConnection } from "../src/lib/audit-readonly-connection";
 import {
   resolveReviewDomain,
   resolveReviewDomainCertainty,
@@ -22,12 +27,23 @@ dotenv.config({ path: path.join(process.cwd(), ".env.local") });
 dotenv.config({ path: path.join(process.cwd(), ".env") });
 
 async function main() {
-  const uri = process.env.MONGODB_URI;
-  if (!uri) throw new Error("MONGODB_URI is not set");
-  if (!isLocalMongoUri(uri) && !process.argv.includes("--allow-remote")) {
-    throw new Error("Refusing to run: database is not local. Pass --allow-remote only after explicit approval.");
+  const conn = resolveAuditConnection(process.env);
+  await mongoose.connect(conn.uri, {
+    dbName: conn.dbName,
+    autoIndex: false,
+    autoCreate: false,
+    readPreference: "secondaryPreferred",
+    appName: "review-domain-audit-readonly",
+  });
+  if (conn.remote) {
+    const st = (await mongoose.connection.db!.admin().command({ connectionStatus: 1, showPrivileges: true })) as {
+      authInfo?: { authenticatedUserPrivileges?: Array<{ actions: string[] }> };
+    };
+    const privs = st.authInfo?.authenticatedUserPrivileges ?? [];
+    if (privs.length === 0) throw new Error("Could not read user privileges. Refusing to continue.");
+    const bad = findWriteActions(privs);
+    if (bad.length > 0) throw new Error(`ABORT: this MongoDB user has write/admin actions (${bad.join(", ")}). Use a read-only user.`);
   }
-  await mongoose.connect(uri, { dbName: "anjal_achievements" });
 
   const byDomain: Record<string, number> = {};
   const bySub: Record<string, number> = {};
