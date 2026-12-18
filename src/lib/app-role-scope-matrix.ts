@@ -11,7 +11,12 @@ export type AppRole =
   | "teacher"
   | "judge"
   | "alumniAdmin"
-  | "partnershipSupervisor";
+  | "partnershipSupervisor"
+  | "sportsReviewer"
+  | "culturalArabicReviewer"
+  | "englishReviewer"
+  | "scienceReviewer"
+  | "technicalReviewer";
 
 /** Fine-grained capabilities for APIs + UI. */
 export type RoleCapabilityKey =
@@ -129,6 +134,15 @@ const alumniPlatformAdminCaps: Record<RoleCapabilityKey, boolean> = {
   alumniVerification: true,
   alumniAnalytics: true,
   alumniNetworking: true,
+};
+
+/** Domain reviewers: review/approve/reject within their own domain only (enforced server-side). */
+const domainReviewerCaps: Record<RoleCapabilityKey, boolean> = {
+  ...deny,
+  staffArea: true,
+  viewAchievements: true,
+  reviewAchievements: true,
+  approveRejectWorkflow: true,
 };
 
 export const APP_ROLE_MATRIX: Record<AppRole, RoleDefinition> = {
@@ -275,6 +289,36 @@ export const APP_ROLE_MATRIX: Record<AppRole, RoleDefinition> = {
       partnershipsManagement: true,
       academicYearsRead: true,
     },
+  },
+  sportsReviewer: {
+    labelAr: "مشرف الإنجازات الرياضية",
+    labelEn: "Sports achievements reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
+  },
+  culturalArabicReviewer: {
+    labelAr: "مشرف الإنجازات الثقافية واللغة العربية",
+    labelEn: "Cultural & Arabic reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
+  },
+  englishReviewer: {
+    labelAr: "مشرف اللغة الإنجليزية",
+    labelEn: "English language reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
+  },
+  scienceReviewer: {
+    labelAr: "مشرف الإنجازات العلمية",
+    labelEn: "Scientific achievements reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
+  },
+  technicalReviewer: {
+    labelAr: "مشرف المجال التقني",
+    labelEn: "Technical reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
   },
 };
 

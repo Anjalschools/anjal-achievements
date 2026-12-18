@@ -34,6 +34,10 @@ export interface IAchievement extends Document {
   achievementCategory?: string;
   /** academic | technical | cultural | research | volunteer | qudurat | gifted_screening | mawhiba_annual | other */
   achievementClassification?: string;
+  /** Main review domain (stable id, validated server-side). Absent on legacy rows. */
+  reviewDomain?: string;
+  /** Optional sub-category (only under sportsArts). */
+  reviewSubcategory?: string;
   achievementName?: string;
   nameAr?: string;
   nameEn?: string;
@@ -276,6 +280,18 @@ const AchievementSchema: Schema = new Schema(
         "other",
       ],
       trim: true,
+    },
+    reviewDomain: {
+      type: String,
+      enum: ["english", "math", "arabic", "science", "technical", "cultural", "sportsArts"],
+      index: true,
+    },
+    reviewSubcategory: {
+      type: String,
+      enum: [
+        "physical_sports", "visual_arts", "design_visual", "crafts", "photography",
+        "music_instrument", "vocal_performance", "composition", "art_music_competitions",
+      ],
     },
     achievementClassification: {
       type: String,

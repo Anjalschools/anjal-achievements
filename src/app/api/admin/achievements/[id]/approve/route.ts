@@ -10,6 +10,12 @@ import {
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 import { tryIssueCertificateForAchievementDoc } from "@/lib/certificate-issue";
 import { normalizeAchievementAdminMongooseDoc } from "@/lib/achievement-admin-normalize";
+import {
+  assertDomainReviewerMayDecide,
+  assertExpectedStatus,
+  reviewErrorStatus,
+  saveWithReviewAudit,
+} from "@/lib/achievement-review-decisions";
 import { getScoringConfig } from "@/lib/getScoringConfig";
 
 export const dynamic = "force-dynamic";
@@ -18,14 +24,14 @@ type RouteParams = { params: { id: string } };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   try {
     await connectDB();
-    let body: { reviewNote?: string } = {};
+    let body: { reviewNote?: string; expectedStatus?: string } = {};
     try {
-      body = (await request.json()) as { reviewNote?: string };
+      body = (await request.json()) as { reviewNote?: string; expectedStatus?: string };
     } catch {
       body = {};
     }
@@ -34,6 +40,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!doc) {
       return NextResponse.json({ error: "Achievement not found" }, { status: 404 });
     }
+
+    assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
+    const previousStatus = String(doc.get("status") || "");
+    // Optimistic concurrency: save() fails with VersionError if another reviewer changed the doc.
+    doc.increment();
 
     const idStr = doc._id?.toString();
     const snap = () => ({
@@ -54,7 +66,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     applyAchievementPlatformApproval(doc, gate, now, body, "fromRole", { scoringConfig });
 
     console.info("[approve:before-save]", snap());
-    await doc.save();
+    // Audit row first (fail closed), then save; a failed save voids the audit row.
+    await saveWithReviewAudit(
+      {
+        achievement: doc,
+        user: gate.user,
+        decision: "approve",
+        note: body.reviewNote,
+        previousStatus,
+        newStatus: String(doc.get("status") || ""),
+      },
+      () => doc.save()
+    );
 
     try {
       await tryIssueCertificateForAchievementDoc(doc, {
@@ -89,6 +112,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       certificateIssued: doc.certificateIssued === true,
     });
   } catch (e: unknown) {
+    const reviewErr = reviewErrorStatus(e);
+    if (reviewErr) return NextResponse.json({ error: reviewErr.error }, { status: reviewErr.status });
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH approve]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

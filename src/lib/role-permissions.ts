@@ -1,6 +1,16 @@
 import type { AppRole } from "@/lib/app-role-scope-matrix";
 import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from "@/constants/permissions";
 
+/** Domain reviewers: review actions only (no create/edit/users/reports/analytics/feature). */
+const DOMAIN_REVIEWER_PERMISSIONS: PermissionKey[] = [
+  PERMISSIONS.dashboardView,
+  PERMISSIONS.achievementsView,
+  PERMISSIONS.achievementsReview,
+  PERMISSIONS.achievementsApprove,
+  PERMISSIONS.achievementsRequestRevision,
+  PERMISSIONS.achievementsReject,
+];
+
 export const ROLE_DEFAULT_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
   student: [
     PERMISSIONS.dashboardView,
@@ -68,6 +78,11 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
     PERMISSIONS.partnershipsSendMessages,
     PERMISSIONS.partnershipsManageOrganizations,
   ],
+  sportsReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  culturalArabicReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  englishReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  scienceReviewer: DOMAIN_REVIEWER_PERMISSIONS,
+  technicalReviewer: DOMAIN_REVIEWER_PERMISSIONS,
 };
 
 export const getRolePermissions = (

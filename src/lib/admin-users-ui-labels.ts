@@ -12,6 +12,11 @@ export const adminRoleLabel = (role: string, isAr: boolean): string => {
     alumniAdmin: ["مسؤول منصة الخريجين", "Alumni platform admin"],
     partnershipSupervisor: ["مشرف التدريب والشراكات", "Partnership supervisor"],
     trainingInstitution: ["مسؤول مؤسسة التدريب", "Training institution admin"],
+    sportsReviewer: ["مشرف الإنجازات الرياضية", "Sports achievements reviewer"],
+    culturalArabicReviewer: ["مشرف الإنجازات الثقافية واللغة العربية", "Cultural & Arabic reviewer"],
+    englishReviewer: ["مشرف اللغة الإنجليزية", "English language reviewer"],
+    scienceReviewer: ["مشرف الإنجازات العلمية", "Scientific achievements reviewer"],
+    technicalReviewer: ["مشرف المجال التقني", "Technical reviewer"],
   };
   const p = m[role];
   return p ? (isAr ? p[0] : p[1]) : role;
@@ -28,6 +33,11 @@ export const adminRoleBadgeClass = (role: string): string => {
     alumniAdmin: "bg-teal-100 text-teal-900 ring-teal-200",
     partnershipSupervisor: "bg-cyan-100 text-cyan-900 ring-cyan-200",
     trainingInstitution: "bg-orange-100 text-orange-900 ring-orange-200",
+    sportsReviewer: "bg-lime-100 text-lime-900 ring-lime-200",
+    culturalArabicReviewer: "bg-fuchsia-100 text-fuchsia-900 ring-fuchsia-200",
+    englishReviewer: "bg-blue-100 text-blue-900 ring-blue-200",
+    scienceReviewer: "bg-yellow-100 text-yellow-900 ring-yellow-200",
+    technicalReviewer: "bg-slate-100 text-slate-900 ring-slate-200",
   };
   return c[role] || "bg-gray-100 text-gray-800 ring-gray-200";
 };
@@ -56,4 +66,9 @@ export const ROLE_OPTIONS_FOR_FORM: { value: AdminManageableRole; ar: string; en
   { value: "alumniAdmin", ar: "مسؤول منصة الخريجين", en: "Alumni platform admin" },
   { value: "partnershipSupervisor", ar: "مشرف التدريب والشراكات", en: "Partnership supervisor" },
   { value: "trainingInstitution", ar: "مسؤول مؤسسة التدريب", en: "Training institution admin" },
+  { value: "sportsReviewer", ar: "مشرف الإنجازات الرياضية", en: "Sports achievements reviewer" },
+  { value: "culturalArabicReviewer", ar: "مشرف الإنجازات الثقافية واللغة العربية", en: "Cultural & Arabic reviewer" },
+  { value: "englishReviewer", ar: "مشرف اللغة الإنجليزية", en: "English language reviewer" },
+  { value: "scienceReviewer", ar: "مشرف الإنجازات العلمية", en: "Scientific achievements reviewer" },
+  { value: "technicalReviewer", ar: "مشرف المجال التقني", en: "Technical reviewer" },
 ];

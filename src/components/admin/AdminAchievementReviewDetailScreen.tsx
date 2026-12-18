@@ -10,6 +10,9 @@ import AdminAchievementReviewActions from "@/components/admin/AdminAchievementRe
 import AdminAchievementAdminEditForm from "@/components/admin/AdminAchievementAdminEditForm";
 import AdminAchievementVisibilityCard from "@/components/admin/AdminAchievementVisibilityCard";
 import { AdminAchievementReviewDetailBody } from "@/components/admin/AdminAchievementReviewDetailBody";
+import PasswordChangeRequiredNotice from "@/components/admin/PasswordChangeRequiredNotice";
+import { isPasswordChangeRequired } from "@/lib/password-change-required";
+import { canOpenReviewDetailScreen, getReviewDetailCapabilities } from "@/lib/admin-review-detail-access";
 import { detailApiToListRow } from "@/lib/admin-achievement-detail-to-list-row";
 import { getLocale } from "@/lib/i18n";
 import { resolveAchievementTitleForAdmin } from "@/lib/admin-achievement-labels";
@@ -45,6 +48,7 @@ const AdminAchievementReviewDetailScreen = ({
   const [detailPayload, setDetailPayload] = useState<AdminAchievementDetailApi | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [aiAssistEnabled, setAiAssistEnabled] = useState(false);
   const [aiReviewerBusy, setAiReviewerBusy] = useState(false);
@@ -72,6 +76,11 @@ const AdminAchievementReviewDetailScreen = ({
     try {
       const res = await fetch(`/api/admin/achievements/${achievementId}/detail`, { cache: "no-store" });
       const j = (await res.json().catch(() => ({}))) as AdminAchievementDetailApi & { error?: string };
+      if (isPasswordChangeRequired(res.status, j)) {
+        setPasswordChangeRequired(true);
+        setDetailPayload(null);
+        return;
+      }
       if (!res.ok || !j?.achievement) {
         throw new Error(typeof j.error === "string" ? j.error : "detail failed");
       }
@@ -98,7 +107,7 @@ const AdminAchievementReviewDetailScreen = ({
         const data = await res.json();
         const role = String(data.role || "");
         setUserRole(role);
-        setAllowed(["admin", "supervisor", "schoolAdmin", "teacher", "judge"].includes(role));
+        setAllowed(canOpenReviewDetailScreen(role));
       } catch {
         setAllowed(false);
       }
@@ -120,6 +129,9 @@ const AdminAchievementReviewDetailScreen = ({
     ? detailApiToListRow(detailPayload)
     : null;
 
+  const caps = getReviewDetailCapabilities(userRole);
+  const expectedStatus = listRow?.status;
+
   const navigateBack = () => {
     router.push(backHref);
   };
@@ -131,10 +143,14 @@ const AdminAchievementReviewDetailScreen = ({
       const res = await fetch(`/api/admin/achievements/${id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(expectedStatus ? { expectedStatus } : {}),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       navigateBack();
@@ -157,10 +173,14 @@ const AdminAchievementReviewDetailScreen = ({
       const res = await fetch(`/api/admin/achievements/${id}/admin-workflow`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ...extra }),
+        body: JSON.stringify({ action, ...extra, ...(expectedStatus ? { expectedStatus } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       if (action === "reject") {
@@ -278,10 +298,14 @@ const AdminAchievementReviewDetailScreen = ({
       const res = await fetch(`/api/admin/achievements/${revisionId}/revision`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg }),
+        body: JSON.stringify({ message: msg, ...(expectedStatus ? { expectedStatus } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setRevisionOpen(null);
@@ -311,6 +335,10 @@ const AdminAchievementReviewDetailScreen = ({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setDeleteOpen(null);
@@ -329,6 +357,14 @@ const AdminAchievementReviewDetailScreen = ({
         <div className="flex justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
         </div>
+      </PageContainer>
+    );
+  }
+
+  if (passwordChangeRequired) {
+    return (
+      <PageContainer>
+        <PasswordChangeRequiredNotice isAr={isAr} />
       </PageContainer>
     );
   }
@@ -363,7 +399,7 @@ const AdminAchievementReviewDetailScreen = ({
                 {isAr ? "رجوع إلى المراجعة" : "Back to review"}
               </Link>
               {listRow ? <AchievementStatusBadge status={listRow.approvalStatus} locale={loc} /> : null}
-              {userRole === "admin" && detailPayload ? (
+              {caps.showAdminEdit && detailPayload ? (
                 <button
                   type="button"
                   onClick={() => setEditAchievementOpen((v) => !v)}
@@ -404,7 +440,7 @@ const AdminAchievementReviewDetailScreen = ({
           </div>
         ) : detailPayload && listRow ? (
           <div className="grid gap-6 lg:grid-cols-12">
-            {userRole === "admin" ? (
+            {caps.showAdminEdit ? (
               <div id="admin-achievement-edit-panel" className="lg:col-span-12">
                 <AdminAchievementAdminEditForm
                   achievementId={achievementId}
@@ -446,13 +482,16 @@ const AdminAchievementReviewDetailScreen = ({
                 ) : null}
               </div>
 
-              <AdminAchievementVisibilityCard
-                achievementId={achievementId}
-                detail={detailPayload}
-                isAr={isAr}
-                onSaved={loadDetail}
-              />
+              {caps.showVisibilityCard ? (
+                <AdminAchievementVisibilityCard
+                  achievementId={achievementId}
+                  detail={detailPayload}
+                  isAr={isAr}
+                  onSaved={loadDetail}
+                />
+              ) : null}
 
+              {caps.showAdminWorkflowCard ? (
               <div className="rounded-2xl border border-gray-200 bg-slate-50/80 p-4 shadow-sm">
                 <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
                   {isAr ? "سير عمل إداري" : "Admin workflow"}
@@ -513,6 +552,7 @@ const AdminAchievementReviewDetailScreen = ({
                   </p>
                 ) : null}
               </div>
+              ) : null}
 
               <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                 <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-text-light">
@@ -549,7 +589,7 @@ const AdminAchievementReviewDetailScreen = ({
                   loc={loc}
                   isAr={isAr}
                   clientOrigin={clientOrigin}
-                  aiAssistEnabled={aiAssistEnabled}
+                  aiAssistEnabled={aiAssistEnabled && caps.showAiTools}
                   attachmentAiBusy={attachmentAiBusy}
                   onRunAttachmentAi={() => void runAttachmentAiReview()}
                 />
@@ -684,7 +724,7 @@ const AdminAchievementReviewDetailScreen = ({
                   {revisionAiMessage}
                 </p>
               ) : null}
-              {aiAssistEnabled ? (
+              {aiAssistEnabled && caps.showAiTools ? (
                 <div className="mt-3">
                   <button
                     type="button"

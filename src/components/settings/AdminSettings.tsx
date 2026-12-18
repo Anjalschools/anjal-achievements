@@ -21,6 +21,14 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-react";
+import {
+  evaluateStrongPassword,
+  newPasswordMeetsPolicyForRole,
+  roleRequiresStrongPassword,
+  STRONG_PASSWORD_HINT_AR,
+  STRONG_PASSWORD_HINT_EN,
+} from "@/lib/strong-password-policy";
+import { PASSWORD_CHANGE_REQUIRED_MESSAGE } from "@/lib/password-change-required";
 import { initLocale } from "@/lib/i18n";
 import { getTranslation } from "@/locales";
 import Image from "next/image";
@@ -57,6 +65,8 @@ const AdminSettings = () => {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [role, setRole] = useState("");
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
   const [profilePhotoPreview, setProfilePhotoPreview] = useState("");
 
@@ -94,6 +104,8 @@ const AdminSettings = () => {
         setUsername(data.username || "");
         setEmail(data.email || "");
         setPhone((data.phone || "").replace(/\D/g, ""));
+        setRole(typeof data.role === "string" ? data.role : "");
+        setMustChangePassword(data.mustChangePassword === true);
         setProfilePhotoPreview(data.profilePhoto || "");
         setNotifications(mergeNotificationPrefs(data.notifications));
         setPrivacy(mergePrivacyPrefs(data.privacy));
@@ -107,7 +119,9 @@ const AdminSettings = () => {
   const t = getTranslation(locale);
   const isAr = locale === "ar";
 
+  const strongPolicy = roleRequiresStrongPassword(role);
   const pwdStrength = useMemo(() => evaluatePasswordStrength(newPassword), [newPassword]);
+  const strongFlags = useMemo(() => evaluateStrongPassword(newPassword), [newPassword]);
   const passwordMismatch =
     newPassword.length > 0 && confirmPassword.length > 0 && newPassword !== confirmPassword;
 
@@ -118,7 +132,8 @@ const AdminSettings = () => {
     }
     const ph = phone.replace(/\D/g, "");
     if (!ph) {
-      errs.phone = isAr ? "رقم الجوال مطلوب" : "Phone is required";
+      // Supervisor roles may have no phone on file; every other staff role still must provide one.
+      if (!strongPolicy) errs.phone = isAr ? "رقم الجوال مطلوب" : "Phone is required";
     } else if (!isValidSaMobile(ph)) {
       errs.phone = isAr ? "أدخل رقمًا صالحًا (10 أرقام تبدأ بـ 05)" : "Enter a valid number (10 digits starting with 05)";
     }
@@ -126,10 +141,14 @@ const AdminSettings = () => {
       if (!currentPassword) {
         errs.currentPassword = isAr ? "أدخل كلمة المرور الحالية" : "Enter current password";
       }
-      if (!newPasswordMeetsPolicy(newPassword)) {
-        errs.newPassword = isAr
-          ? "8 أحرف على الأقل، مع حرف كبير ورقم"
-          : "At least 8 characters, one uppercase letter and one number";
+      if (!newPasswordMeetsPolicyForRole(role, newPassword)) {
+        errs.newPassword = strongPolicy
+          ? isAr
+            ? STRONG_PASSWORD_HINT_AR
+            : STRONG_PASSWORD_HINT_EN
+          : isAr
+            ? "8 أحرف على الأقل، مع حرف كبير ورقم"
+            : "At least 8 characters, one uppercase letter and one number";
       }
       if (newPassword !== confirmPassword) {
         errs.confirmPassword = isAr ? "غير متطابقة" : "Does not match";
@@ -137,7 +156,7 @@ const AdminSettings = () => {
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
-  }, [fullName, phone, newPassword, confirmPassword, currentPassword, isAr]);
+  }, [fullName, phone, newPassword, confirmPassword, currentPassword, isAr, role, strongPolicy]);
 
   const handleSave = async () => {
     if (!validate()) {
@@ -196,6 +215,7 @@ const AdminSettings = () => {
       setProfilePhoto(null);
       setNotifications(mergeNotificationPrefs(updated.notifications));
       setPrivacy(mergePrivacyPrefs(updated.privacy));
+      if (newPassword && currentPassword) setMustChangePassword(false);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -272,6 +292,15 @@ const AdminSettings = () => {
           </div>
         }
       />
+
+      {strongPolicy && mustChangePassword ? (
+        <div
+          className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          role="alert"
+        >
+          {isAr ? PASSWORD_CHANGE_REQUIRED_MESSAGE.ar : PASSWORD_CHANGE_REQUIRED_MESSAGE.en}
+        </div>
+      ) : null}
 
       <div className="space-y-8">
         <SectionCard>
@@ -379,7 +408,7 @@ const AdminSettings = () => {
             </div>
 
             <div>
-              <span className={labelClass}>{isAr ? "رقم الهاتف" : "Phone"} *</span>
+              <span className={labelClass}>{isAr ? "رقم الهاتف" : "Phone"}{strongPolicy ? (isAr ? " (اختياري)" : " (optional)") : " *"}</span>
               <div className="relative" dir="ltr">
                 <Phone className="pointer-events-none absolute end-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
                 <input
@@ -431,8 +460,8 @@ const AdminSettings = () => {
           </h3>
           <p className="mb-5 text-sm text-text-light">
             {isAr
-              ? "اترك الحقول فارغة إن لم ترد التغيير. عند التغيير: 8 أحرف على الأقل، حرف كبير، ورقم."
-              : "Leave blank to keep password. If changing: at least 8 characters, one uppercase letter, and one number."}
+              ? `اترك الحقول فارغة إن لم ترد التغيير. عند التغيير: ${strongPolicy ? STRONG_PASSWORD_HINT_AR : "8 أحرف على الأقل، حرف كبير، ورقم."}`
+              : `Leave blank to keep password. If changing: ${strongPolicy ? STRONG_PASSWORD_HINT_EN : "at least 8 characters, one uppercase letter, and one number."}`}
           </p>
 
           <div className="space-y-5" dir="ltr">
@@ -509,6 +538,24 @@ const AdminSettings = () => {
                     />
                   ))}
                 </div>
+                {strongPolicy ? (
+                  <ul className="space-y-1 text-xs text-text-light">
+                    {(
+                      [
+                        [strongFlags.minLength, isAr ? "• 12 حرفًا على الأقل" : "• At least 12 characters"],
+                        [strongFlags.lower, isAr ? "• حرف صغير" : "• One lowercase letter"],
+                        [strongFlags.upper, isAr ? "• حرف كبير" : "• One uppercase letter"],
+                        [strongFlags.digit, isAr ? "• رقم واحد على الأقل" : "• One number"],
+                        [strongFlags.symbol, isAr ? "• رمز واحد على الأقل" : "• One symbol"],
+                        [strongFlags.noWhitespace, isAr ? "• بدون مسافات" : "• No spaces"],
+                      ] as [boolean, string][]
+                    ).map(([ok, label]) => (
+                      <li key={label} className={ok ? "text-emerald-700" : ""}>
+                        {label}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
                 <ul className="space-y-1 text-xs text-text-light">
                   <li className={pwdStrength.passesMinLength ? "text-emerald-700" : ""}>
                     {isAr ? "• 8 أحرف على الأقل" : "• At least 8 characters"}
@@ -520,6 +567,7 @@ const AdminSettings = () => {
                     {isAr ? "• رقم واحد على الأقل" : "• One number"}
                   </li>
                 </ul>
+                )}
               </div>
             ) : null}
           </div>

@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongodb";
 import Achievement from "@/models/Achievement";
 import User from "@/models/User";
 import type { IUser } from "@/models/User";
+import { buildReviewerScopeMongoFilter, isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import { resolveEffectiveStaffScope } from "@/lib/user-scope";
 
 /**
@@ -12,6 +13,9 @@ import { resolveEffectiveStaffScope } from "@/lib/user-scope";
 export const buildAchievementAccessFilter = async (
   user: IUser & { _id?: mongoose.Types.ObjectId }
 ): Promise<Record<string, unknown> | null> => {
+  // Domain reviewers: scope comes from the DB-derived role of the account, never from input.
+  if (isDomainReviewerRole(user.role)) return buildReviewerScopeMongoFilter(user.role);
+
   const scope = resolveEffectiveStaffScope(user as IUser & { staffScope?: import("@/lib/user-scope").StaffScopePayload });
   if (scope.unrestricted) return null;
 

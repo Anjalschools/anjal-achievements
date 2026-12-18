@@ -1,3 +1,5 @@
+import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
+
 /**
  * Roles allowed to use reviewer/admin achievement APIs.
  * Client-safe (no server-only imports).
@@ -46,8 +48,29 @@ export const TRAINING_INSTITUTION_ROLE = "trainingInstitution" as const;
 export const isTrainingInstitutionRole = (role: string | undefined | null): boolean =>
   String(role || "").trim() === TRAINING_INSTITUTION_ROLE;
 
+/**
+ * Domain reviewers (sports / cultural-Arabic / English / science). Deliberately NOT part of
+ * ACHIEVEMENT_REVIEWER_ROLES_LIST: generic reviewer APIs deny them unless a route opts in
+ * (see `requireAchievementReviewer({ allowDomainReviewer: true })`).
+ */
+export const isDomainReviewerPlatformRole = (role: string | undefined | null): boolean =>
+  isDomainReviewerRole(role);
+
+/** Admin pages domain reviewers may open. */
+export const DOMAIN_REVIEWER_ADMIN_PREFIXES = ["/admin/achievements/review"] as const;
+
+export const DOMAIN_REVIEWER_HOME = "/admin/achievements/review";
+
+export const isDomainReviewerAllowedAdminPath = (pathname: string): boolean => {
+  const path = String(pathname || "").split("?")[0] || "";
+  return DOMAIN_REVIEWER_ADMIN_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+  );
+};
+
 /** May load the `/admin` App Router shell (achievements staff OR alumni-only OR partnerships-only admins). */
 export const isAdminShellRole = (role: string | undefined | null): boolean =>
   isAchievementReviewerRole(role) ||
   isAlumniPlatformAdminRole(role) ||
-  isPartnershipSupervisorRole(role);
+  isPartnershipSupervisorRole(role) ||
+  isDomainReviewerRole(role);

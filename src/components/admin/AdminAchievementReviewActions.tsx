@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import type { AdminAchievementReviewListRow } from "@/types/admin-achievement-review";
 
 type ConfirmPatch = {
@@ -38,11 +39,14 @@ const AdminAchievementReviewActions = ({
   const isAr = locale === "ar";
   const busy = busyId === row.id;
   const st = row.approvalStatus;
-  const showPrimary =
-    st === "pending" ||
-    st === "needs_revision" ||
-    st === "pending_re_review" ||
-    st === "rejected";
+  const domainReviewer = isDomainReviewerRole(userRole);
+  // Domain reviewers may only decide records still awaiting review (the server status guard mirrors this).
+  const showPrimary = domainReviewer
+    ? ["pending", "pending_review", "needs_revision"].includes(row.status)
+    : st === "pending" ||
+      st === "needs_revision" ||
+      st === "pending_re_review" ||
+      st === "rejected";
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -54,7 +58,7 @@ const AdminAchievementReviewActions = ({
           {isAr ? "تفاصيل" : "Details"}
         </Link>
       ) : null}
-      {showPrimary && userRole === "judge" ? (
+      {showPrimary && userRole === "judge" && !domainReviewer ? (
         <button
           type="button"
           disabled={busy}
@@ -100,7 +104,7 @@ const AdminAchievementReviewActions = ({
           {isAr ? "رفض" : "Reject"}
         </button>
       ) : null}
-      {st === "approved" && !row.pendingReReview ? (
+      {!domainReviewer && st === "approved" && !row.pendingReReview ? (
         <>
           {(userRole === "admin" || userRole === "schoolAdmin") && !row.principalApprovedAt ? (
             <button
@@ -154,7 +158,7 @@ const AdminAchievementReviewActions = ({
           </button>
         </>
       ) : null}
-      {st === "featured" ? (
+      {!domainReviewer && st === "featured" ? (
         <>
           <button
             type="button"
@@ -181,6 +185,7 @@ const AdminAchievementReviewActions = ({
           </button>
         </>
       ) : null}
+      {domainReviewer ? null : (
       <button
         type="button"
         disabled={busy}
@@ -189,6 +194,7 @@ const AdminAchievementReviewActions = ({
       >
         {isAr ? "حذف" : "Delete"}
       </button>
+      )}
     </div>
   );
 };

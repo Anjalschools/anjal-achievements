@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import Achievement from "@/models/Achievement";
 import User from "@/models/User";
@@ -22,6 +23,21 @@ import {
   type AdminAiAlertListRowInput,
 } from "@/lib/admin-ai-alert-review-view-model";
 import { extractAttachmentUrl } from "@/lib/achievement-attachments";
+import { dropVoidedDecisions } from "@/lib/achievement-review-decisions";
+import AchievementReviewDecision from "@/models/AchievementReviewDecision";
+import {
+  buildReviewListFilters,
+  buildReviewerFilterPart,
+} from "@/lib/achievement-review-list-filters";
+import {
+  DOMAIN_DEFINITIONS,
+  RESPONSIBLE_LABELS,
+  SUBCATEGORY_LABELS,
+  isDomainReviewerRole,
+  resolveResponsibleReviewer,
+  resolveReviewDomain,
+  resolveReviewSubcategory,
+} from "@/lib/achievement-review-domains";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +66,7 @@ const tabFromParam = (v: string | null): AdminAchievementTab => {
 };
 
 export async function GET(request: NextRequest) {
-  const gate = await requireAchievementReviewer();
+  const gate = await requireAchievementReviewer({ allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   try {
@@ -117,6 +133,32 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Advanced filters (domain / submission date / supervisor) — applied in the database query.
+    const extra = buildReviewListFilters({
+      domain: searchParams.get("domain"),
+      dateFrom: searchParams.get("dateFrom"),
+      dateTo: searchParams.get("dateTo"),
+      reviewer: searchParams.get("reviewer"),
+      subcategory: searchParams.get("subcategory"),
+    });
+    if (!extra.ok) {
+      return NextResponse.json({ error: extra.error }, { status: 400 });
+    }
+    andParts.push(...extra.parts);
+    if (extra.reviewer) {
+      const decidedIds = await AchievementReviewDecision.distinct("achievementId", {
+        reviewerRole: extra.reviewer,
+      });
+      andParts.push(buildReviewerFilterPart(extra.reviewer, decidedIds));
+    }
+    // Reviewer follow-up: only achievements this account already decided on.
+    if (searchParams.get("mine") === "1") {
+      const mineIds = await AchievementReviewDecision.distinct("achievementId", {
+        reviewerId: gate.user._id,
+      });
+      andParts.push({ _id: { $in: mineIds } });
+    }
+
     const mongoFilter =
       andParts.length === 1 ? andParts[0] : { $and: andParts };
 
@@ -141,6 +183,20 @@ export async function GET(request: NextRequest) {
       path: "userId",
       select: "fullName email grade section isMawhibaStudent",
     });
+
+    const pageIds = populatedRows.map((r) => (r as unknown as { _id: mongoose.Types.ObjectId })._id);
+    const decisionRows = pageIds.length
+      ? await AchievementReviewDecision.find({ achievementId: { $in: pageIds } })
+          .sort({ createdAt: -1 })
+          .select("achievementId decision reviewerName reviewerRole createdAt outcome voidsDecisionId")
+          .lean()
+      : [];
+    const lastDecisionById = new Map<string, (typeof decisionRows)[number]>();
+    for (const d of dropVoidedDecisions(decisionRows)) {
+      const k = String(d.achievementId);
+      if (!lastDecisionById.has(k)) lastDecisionById.set(k, d);
+    }
+    const viewerIsDomainReviewer = isDomainReviewerRole(gate.user.role);
 
     type BuiltItem = Record<string, unknown>;
 
@@ -258,9 +314,32 @@ export async function GET(request: NextRequest) {
         certificateIssuedAt: achievement.certificateIssuedAt || null,
         certificateStatus: resolveCertificateUiStatus(achievement as unknown as AchievementCertificateLike),
         certificateEligible: isAchievementCertificateEligible(achievement as unknown as AchievementCertificateLike),
+        reviewDomain: (() => {
+          const d = resolveReviewDomain(achievement);
+          return d ? { key: d, labelAr: DOMAIN_DEFINITIONS[d].ar, labelEn: DOMAIN_DEFINITIONS[d].en } : null;
+        })(),
+        reviewSubcategory: (() => {
+          const sc = resolveReviewSubcategory(achievement);
+          return sc ? { key: sc, labelAr: SUBCATEGORY_LABELS[sc].ar, labelEn: SUBCATEGORY_LABELS[sc].en } : null;
+        })(),
+        responsibleReviewer: (() => {
+          const role = resolveResponsibleReviewer(achievement);
+          return { role, labelAr: RESPONSIBLE_LABELS[role].ar, labelEn: RESPONSIBLE_LABELS[role].en };
+        })(),
+        lastReview: (() => {
+          const ld = lastDecisionById.get(String(achievement._id));
+          return ld
+            ? {
+                at: ld.createdAt,
+                decision: ld.decision,
+                reviewerName: ld.reviewerName || "",
+                reviewerRole: ld.reviewerRole,
+              }
+            : null;
+        })(),
         student: {
           fullName: user?.fullName || "",
-          email: user?.email || "",
+          email: viewerIsDomainReviewer ? "" : user?.email || "",
           grade: user?.grade || "",
           section: sectionLabel,
         },

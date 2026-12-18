@@ -1,3 +1,8 @@
+import {
+  newPasswordMeetsPolicyForRole,
+  roleRequiresStrongPassword,
+  STRONG_PASSWORD_ERROR_EN,
+} from "@/lib/strong-password-policy";
 import { NextRequest, NextResponse } from "next/server";
 import connectDB, { logDbReadyState, pingMongo } from "@/lib/mongodb";
 import { getCurrentDbUser } from "@/lib/auth";
@@ -13,7 +18,6 @@ import { writeSessionCookie } from "@/lib/session-token";
 import {
   mergeNotificationPrefs,
   mergePrivacyPrefs,
-  newPasswordMeetsPolicy,
   isValidSaMobile,
 } from "@/lib/user-account-preferences";
 import type { IUser } from "@/models/User";
@@ -349,11 +353,13 @@ export async function PUT(request: NextRequest) {
 
     // Handle password change if provided
     if (newPassword && currentPassword) {
-      if (!newPasswordMeetsPolicy(String(newPassword))) {
+      const strongPolicy = roleRequiresStrongPassword((currentUser as { role?: string }).role);
+      if (!newPasswordMeetsPolicyForRole((currentUser as { role?: string }).role, String(newPassword))) {
         return NextResponse.json(
           {
-            error:
-              "New password must be at least 8 characters and include an uppercase letter and a number",
+            error: strongPolicy
+              ? STRONG_PASSWORD_ERROR_EN
+              : "New password must be at least 8 characters and include an uppercase letter and a number",
           },
           { status: 400 }
         );

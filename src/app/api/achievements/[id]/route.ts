@@ -1,3 +1,4 @@
+import { validateReviewClassification } from "@/lib/achievement-review-domains";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
@@ -267,6 +268,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       String(body.mawhibaAnnualSubject || existing.mawhibaAnnualSubject || ""),
       customAchievementName || String(body.description || existing.description || "")
     );
+    const reviewClass = validateReviewClassification({
+      reviewDomain: body.reviewDomain,
+      reviewSubcategory: body.reviewSubcategory,
+    });
+    if (!reviewClass.ok) {
+      return NextResponse.json({ error: reviewClass.error }, { status: 400 });
+    }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
 
@@ -308,6 +316,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       recognitionText: String(body.recognitionText || existing.recognitionText || "").trim() || undefined,
       otherResultText: String(body.otherResultText || existing.otherResultText || "").trim() || undefined,
       inferredField: resolvedInferredField,
+      // Stored only when the client sent a valid main domain; legacy clients keep deriving it.
+      ...(reviewClass.reviewDomain
+        ? {
+            reviewDomain: reviewClass.reviewDomain,
+            reviewSubcategory: reviewClass.reviewSubcategory ?? null,
+          }
+        : {}),
       score: scoreResult.score,
       scoreBreakdown: scoreResult.scoreBreakdown,
       achievementYear: achievementYearNext,

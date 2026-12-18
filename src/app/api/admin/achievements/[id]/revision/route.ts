@@ -4,6 +4,12 @@ import mongoose, { Types } from "mongoose";
 import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { mergeReturnedForRevisionWorkflowState } from "@/lib/achievement-workflow-state";
+import {
+  assertDomainReviewerMayDecide,
+  assertExpectedStatus,
+  reviewErrorStatus,
+  saveWithReviewAudit,
+} from "@/lib/achievement-review-decisions";
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +18,12 @@ type RouteParams = { params: { id: string } };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
-  let body: { message?: string } = {};
+  let body: { message?: string; expectedStatus?: string } = {};
   try {
-    body = (await request.json()) as { message?: string };
+    body = (await request.json()) as { message?: string; expectedStatus?: string };
   } catch {
     body = {};
   }
@@ -33,6 +39,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!doc) {
       return NextResponse.json({ error: "Achievement not found" }, { status: 404 });
     }
+
+    assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
+    const previousStatus = String(doc.get("status") || "");
+    doc.increment();
 
     const now = new Date();
     doc.set("pendingReReview", false);
@@ -54,7 +65,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     doc.set("reviewComments", comments);
     doc.set("workflowState", mergeReturnedForRevisionWorkflowState(doc.get("workflowState")));
 
-    await doc.save();
+    await saveWithReviewAudit(
+      {
+        achievement: doc,
+        user: gate.user,
+        decision: "request_revision",
+        note: message,
+        previousStatus,
+        newStatus: "needs_revision",
+      },
+      () => doc.save()
+    );
 
     try {
       await createStudentNotification({
@@ -75,6 +96,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       status: doc.status,
     });
   } catch (e: unknown) {
+    const reviewErr = reviewErrorStatus(e);
+    if (reviewErr) return NextResponse.json({ error: reviewErr.error }, { status: reviewErr.status });
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH revision]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

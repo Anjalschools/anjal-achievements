@@ -5,6 +5,10 @@ import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { resolveWorkflowDisplayStatus } from "@/lib/achievementWorkflow";
 import { buildDuplicateReviewSummaryForAchievement } from "@/lib/achievement-admin-duplicate-review";
+import AchievementReviewDecision from "@/models/AchievementReviewDecision";
+import { isDomainReviewerRole, resolveResponsibleReviewer, resolveReviewDomain, resolveReviewSubcategory } from "@/lib/achievement-review-domains";
+import { projectAchievementForDomainReviewer } from "@/lib/review-detail-projection";
+import { dropVoidedDecisions } from "@/lib/achievement-review-decisions";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 import { isAiAssistEnabled, logOpenAiRuntimeDiagnostics } from "@/lib/openai-env";
 import { isAiReviewUiEnabled } from "@/lib/ai-review-ui";
@@ -16,13 +20,20 @@ type RouteParams = { params: { id: string } };
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   try {
     await connectDB();
+    const minimalStudent = isDomainReviewerRole(gate.user.role);
+    // Domain reviewers never even load the student's email / username / studentId.
     const doc = await Achievement.findById(id)
-      .populate("userId", "fullName fullNameAr fullNameEn email grade section studentId username")
+      .populate(
+        "userId",
+        minimalStudent
+          ? "fullName fullNameAr fullNameEn grade section"
+          : "fullName fullNameAr fullNameEn email grade section studentId username"
+      )
       .lean();
 
     if (!doc) {
@@ -50,26 +61,51 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             ? new Date(`${a.achievementYear}-01-01`)
             : null;
 
+    const decisionRows = await AchievementReviewDecision.find({ achievementId: id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("decision reviewerName reviewerRole reviewerDomains achievementDomain achievementSubcategory note previousStatus newStatus createdAt outcome voidsDecisionId")
+      .lean();
+
     const duplicateReview = await buildDuplicateReviewSummaryForAchievement(id);
 
     return NextResponse.json({
       id: String(a._id),
-      achievement: {
-        ...a,
-        userId: undefined,
-      },
+      // Domain reviewers: strict allow-list. Other roles: unchanged full document (minus userId).
+      achievement: minimalStudent
+        ? projectAchievementForDomainReviewer(a)
+        : {
+            ...a,
+            userId: undefined,
+          },
       computed: {
         approvalStatus,
         pendingReReview,
         dateIso: safeDate ? safeDate.toISOString().split("T")[0] : "",
       },
       duplicateReview,
+      reviewDomain: resolveReviewDomain(a as Record<string, unknown>),
+      reviewSubcategory: resolveReviewSubcategory(a as Record<string, unknown>),
+      responsibleReviewer: resolveResponsibleReviewer(a as Record<string, unknown>),
+      reviewDecisions: dropVoidedDecisions(decisionRows).map((d) => ({
+        id: String(d._id),
+        decision: d.decision,
+        reviewerName: d.reviewerName || "",
+        reviewerRole: d.reviewerRole,
+        reviewerDomains: d.reviewerDomains || [],
+        achievementDomain: d.achievementDomain || null,
+        achievementSubcategory: d.achievementSubcategory || null,
+        note: d.note || "",
+        previousStatus: d.previousStatus || "",
+        newStatus: d.newStatus || "",
+        createdAt: d.createdAt,
+      })),
       student: user
         ? {
             fullName: String(user.fullName || user.fullNameAr || ""),
             fullNameAr: user.fullNameAr,
             fullNameEn: user.fullNameEn,
-            email: String(user.email || ""),
+            email: minimalStudent ? "" : String(user.email || ""),
             grade: String(user.grade || ""),
             section:
               user.section === "arabic"
@@ -77,8 +113,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
                 : user.section === "international"
                   ? "دولي"
                   : String(user.section || ""),
-            studentId: String(user.studentId || ""),
-            username: String(user.username || ""),
+            studentId: minimalStudent ? "" : String(user.studentId || ""),
+            username: minimalStudent ? "" : String(user.username || ""),
           }
         : null,
       meta: {

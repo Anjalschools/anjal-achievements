@@ -1,3 +1,4 @@
+import { validateReviewClassification } from "@/lib/achievement-review-domains";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
@@ -281,6 +282,17 @@ export async function POST(request: NextRequest) {
       normalized.mawhibaAnnualSubject,
       normalized.customAchievementName || normalized.description || ""
     );
+    const reviewClass = validateReviewClassification({
+      reviewDomain: body.reviewDomain,
+      reviewSubcategory: body.reviewSubcategory,
+    });
+    if (!reviewClass.ok) {
+      return NextResponse.json({ error: reviewClass.error }, { status: 400 });
+    }
+    // A NEW achievement must carry a valid main review domain (sub-category only with sportsArts, checked above).
+    if (!reviewClass.reviewDomain) {
+      return NextResponse.json({ error: "reviewDomain is required" }, { status: 400 });
+    }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
 
@@ -344,6 +356,13 @@ export async function POST(request: NextRequest) {
       participationType: normalized.participationType,
       resultType: normalized.resultType,
       inferredField: resolvedInferredField,
+      // Required and validated above for new achievements.
+      ...(reviewClass.reviewDomain
+        ? {
+            reviewDomain: reviewClass.reviewDomain,
+            reviewSubcategory: reviewClass.reviewSubcategory ?? null,
+          }
+        : {}),
       score: scoreResult.score,
       scoreBreakdown: scoreResult.scoreBreakdown,
       achievementYear: normalized.achievementYear,

@@ -19,6 +19,13 @@ export type AdminReviewTab =
 
 export type AdminAchievementReviewListRow = {
   id: string;
+  /** Review domain derived from stored fields (null = unclassified). */
+  reviewDomain?: { key: string; labelAr: string; labelEn: string } | null;
+  reviewSubcategory?: { key: string; labelAr: string; labelEn: string } | null;
+  /** Reviewer responsible for the domain (admin only for unclassified). */
+  responsibleReviewer?: { role: string; labelAr: string; labelEn: string } | null;
+  /** Latest recorded review decision (audit trail). */
+  lastReview?: { at: string; decision: string; reviewerName: string; reviewerRole: string } | null;
   title: string;
   achievementType?: string;
   achievementCategory?: string;
