@@ -71,6 +71,8 @@ export async function GET(request: NextRequest) {
         note: d.note || "",
         previousStatus: d.previousStatus || "",
         newStatus: d.newStatus || "",
+        outcome: d.outcome || "recorded",
+        voidsDecisionId: d.voidsDecisionId ? String(d.voidsDecisionId) : null,
         createdAt: d.createdAt,
       })),
     });

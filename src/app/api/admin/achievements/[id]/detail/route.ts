@@ -7,6 +7,7 @@ import { resolveWorkflowDisplayStatus } from "@/lib/achievementWorkflow";
 import { buildDuplicateReviewSummaryForAchievement } from "@/lib/achievement-admin-duplicate-review";
 import AchievementReviewDecision from "@/models/AchievementReviewDecision";
 import { isDomainReviewerRole, resolveResponsibleReviewer, resolveReviewDomain, resolveReviewSubcategory } from "@/lib/achievement-review-domains";
+import { dropVoidedDecisions } from "@/lib/achievement-review-decisions";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 import { isAiAssistEnabled, logOpenAiRuntimeDiagnostics } from "@/lib/openai-env";
 import { isAiReviewUiEnabled } from "@/lib/ai-review-ui";
@@ -55,7 +56,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const decisionRows = await AchievementReviewDecision.find({ achievementId: id })
       .sort({ createdAt: -1 })
       .limit(50)
-      .select("decision reviewerName reviewerRole reviewerDomains achievementDomain achievementSubcategory note previousStatus newStatus createdAt")
+      .select("decision reviewerName reviewerRole reviewerDomains achievementDomain achievementSubcategory note previousStatus newStatus createdAt outcome voidsDecisionId")
       .lean();
     const minimalStudent = isDomainReviewerRole(gate.user.role);
 
@@ -76,7 +77,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       reviewDomain: resolveReviewDomain(a as Record<string, unknown>),
       reviewSubcategory: resolveReviewSubcategory(a as Record<string, unknown>),
       responsibleReviewer: resolveResponsibleReviewer(a as Record<string, unknown>),
-      reviewDecisions: decisionRows.map((d) => ({
+      reviewDecisions: dropVoidedDecisions(decisionRows).map((d) => ({
         id: String(d._id),
         decision: d.decision,
         reviewerName: d.reviewerName || "",

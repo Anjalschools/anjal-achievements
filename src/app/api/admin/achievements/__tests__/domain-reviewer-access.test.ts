@@ -105,6 +105,7 @@ vi.mock("@/models/AchievementReviewDecision", () => ({
     countDocuments: vi.fn(async () => 0),
   },
 }));
+vi.mock("@/lib/audit-log-service", () => ({ logAuditEvent: vi.fn(async () => undefined), actorFromUser: () => ({}) }));
 vi.mock("@/lib/achievement-admin-duplicate-review", () => ({ buildDuplicateReviewSummaryForAchievement: vi.fn(async () => ({})) }));
 vi.mock("@/lib/achievement-admin-duplicate-batch", () => ({ batchYearDuplicateHintsForAchievements: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/student-notifications", () => ({ achievementDisplayTitle: () => "t", createStudentNotification: vi.fn() }));
@@ -264,7 +265,7 @@ describe("review API: each supervisor is confined to their domains (server-side)
     ]);
   });
 
-  it("two reviewers racing: stale status or version conflict returns 409 and records nothing", async () => {
+  it("two reviewers racing: stale status or version conflict returns 409 and no decision stays effective", async () => {
     currentUser = user("sportsReviewer");
     const approve = await import("@/app/api/admin/achievements/[id]/approve/route");
     expect((await approve.PATCH(req("/x", { expectedStatus: "approved" }, "PATCH"), idParams(ids.art))).status).toBe(409);
@@ -272,7 +273,9 @@ describe("review API: each supervisor is confined to their domains (server-side)
     versionErr.name = "VersionError";
     saveError = versionErr;
     expect((await approve.PATCH(req("/x", { expectedStatus: "pending_review" }, "PATCH"), idParams(ids.art))).status).toBe(409);
-    expect(decisionCreate).not.toHaveBeenCalled();
+    // Stale expectedStatus wrote nothing; the VersionError wrote the audit row first, then a voiding row.
+    const rows = decisionCreate.mock.calls.map((c) => c[0] as { outcome?: string });
+    expect(rows.map((r) => r.outcome ?? "recorded")).toEqual(["recorded", "not_applied"]);
   });
 
   it("is denied on every route that has not opted in (edit, create, feature, directory, audit trail, stats)", async () => {

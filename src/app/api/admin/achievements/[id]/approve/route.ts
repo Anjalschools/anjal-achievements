@@ -10,7 +10,12 @@ import {
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 import { tryIssueCertificateForAchievementDoc } from "@/lib/certificate-issue";
 import { normalizeAchievementAdminMongooseDoc } from "@/lib/achievement-admin-normalize";
-import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
+import {
+  assertDomainReviewerMayDecide,
+  assertExpectedStatus,
+  reviewErrorStatus,
+  saveWithReviewAudit,
+} from "@/lib/achievement-review-decisions";
 import { getScoringConfig } from "@/lib/getScoringConfig";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +42,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
     const previousStatus = String(doc.get("status") || "");
     // Optimistic concurrency: save() fails with VersionError if another reviewer changed the doc.
     doc.increment();
@@ -60,15 +66,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     applyAchievementPlatformApproval(doc, gate, now, body, "fromRole", { scoringConfig });
 
     console.info("[approve:before-save]", snap());
-    await doc.save();
-    await recordReviewDecision({
-      achievement: doc,
-      user: gate.user,
-      decision: "approve",
-      note: body.reviewNote,
-      previousStatus,
-      newStatus: String(doc.get("status") || ""),
-    });
+    // Audit row first (fail closed), then save; a failed save voids the audit row.
+    await saveWithReviewAudit(
+      {
+        achievement: doc,
+        user: gate.user,
+        decision: "approve",
+        note: body.reviewNote,
+        previousStatus,
+        newStatus: String(doc.get("status") || ""),
+      },
+      () => doc.save()
+    );
 
     try {
       await tryIssueCertificateForAchievementDoc(doc, {
@@ -103,12 +112,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       certificateIssued: doc.certificateIssued === true,
     });
   } catch (e: unknown) {
-    if (isVersionConflict(e)) {
-      return NextResponse.json(
-        { error: "Achievement was changed by another reviewer. Reload and review again." },
-        { status: 409 }
-      );
-    }
+    const reviewErr = reviewErrorStatus(e);
+    if (reviewErr) return NextResponse.json({ error: reviewErr.error }, { status: reviewErr.status });
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH approve]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

@@ -301,13 +301,14 @@ const AdminAchievementsReviewPageContent = () => {
     action: "reject" | "mark_duplicate" | "unmark_duplicate" | "save_admin_note",
     extra?: { message?: string; adminNote?: string }
   ) => {
+    const expectedStatus = items.find((r) => r.id === id)?.status;
     setAdminWorkflowBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/admin/achievements/${id}/admin-workflow`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ...extra }),
+        body: JSON.stringify({ action, ...extra, ...(expectedStatus ? { expectedStatus } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -329,13 +330,14 @@ const AdminAchievementsReviewPageContent = () => {
   };
 
   const patchAction = async (id: string, path: string) => {
+    const expectedStatus = items.find((r) => r.id === id)?.status;
     setBusyId(id);
     setError(null);
     try {
       const res = await fetch(`/api/admin/achievements/${id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(expectedStatus ? { expectedStatus } : {}),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -391,6 +393,7 @@ const AdminAchievementsReviewPageContent = () => {
     if (!revisionOpen) return;
     const revisionId = revisionOpen.id;
     const msg = revisionText.trim();
+    const expectedStatus = items.find((r) => r.id === revisionId)?.status;
     if (!msg) {
       setError(isAr ? "أدخل ملاحظة للطالب" : "Enter a note for the student");
       return;
@@ -401,7 +404,7 @@ const AdminAchievementsReviewPageContent = () => {
       const res = await fetch(`/api/admin/achievements/${revisionId}/revision`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg }),
+        body: JSON.stringify({ message: msg, ...(expectedStatus ? { expectedStatus } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {

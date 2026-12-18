@@ -16,6 +16,13 @@ export interface IAchievementReviewDecision extends Document {
   note?: string;
   previousStatus?: string;
   newStatus?: string;
+  /**
+   * Absent = the decision row written before the status change was saved (normal case).
+   * "not_applied" = compensating row appended when the status change then failed to save;
+   * `voidsDecisionId` points at the row it cancels.
+   */
+  outcome?: "not_applied";
+  voidsDecisionId?: mongoose.Types.ObjectId;
   createdAt: Date;
 }
 
@@ -36,6 +43,8 @@ const AchievementReviewDecisionSchema = new Schema(
     note: { type: String, trim: true, maxlength: 4000 },
     previousStatus: { type: String, trim: true },
     newStatus: { type: String, trim: true },
+    outcome: { type: String, enum: ["not_applied"] },
+    voidsDecisionId: { type: Schema.Types.ObjectId, ref: "AchievementReviewDecision" },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

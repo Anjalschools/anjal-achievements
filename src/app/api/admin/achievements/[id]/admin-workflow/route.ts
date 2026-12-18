@@ -3,7 +3,12 @@ import connectDB from "@/lib/mongodb";
 import mongoose from "mongoose";
 import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
-import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
+import {
+  assertDomainReviewerMayDecide,
+  assertExpectedStatus,
+  reviewErrorStatus,
+  saveWithReviewAudit,
+} from "@/lib/achievement-review-decisions";
 import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 
@@ -127,6 +132,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         return NextResponse.json({ error: "message is required" }, { status: 400 });
       }
       assertExpectedStatus(doc.get("status"), body.expectedStatus);
+      assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
       const previousStatus = String(doc.get("status") || "");
       doc.increment();
       revokeCertificatesLikePending(doc);
@@ -149,15 +155,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       });
       doc.set("reviewComments", comments);
 
-      await doc.save();
-      await recordReviewDecision({
-        achievement: doc,
-        user: gate.user,
-        decision: "reject",
-        note: message,
-        previousStatus,
-        newStatus: "rejected",
-      });
+      await saveWithReviewAudit(
+        {
+          achievement: doc,
+          user: gate.user,
+          decision: "reject",
+          note: message,
+          previousStatus,
+          newStatus: "rejected",
+        },
+        () => doc.save()
+      );
 
       try {
         await createStudentNotification({
@@ -181,12 +189,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
   } catch (e: unknown) {
-    if (isVersionConflict(e)) {
-      return NextResponse.json(
-        { error: "Achievement was changed by another reviewer. Reload and review again." },
-        { status: 409 }
-      );
-    }
+    const reviewErr = reviewErrorStatus(e);
+    if (reviewErr) return NextResponse.json({ error: reviewErr.error }, { status: reviewErr.status });
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH admin-workflow]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

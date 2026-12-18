@@ -23,6 +23,7 @@ import {
   type AdminAiAlertListRowInput,
 } from "@/lib/admin-ai-alert-review-view-model";
 import { extractAttachmentUrl } from "@/lib/achievement-attachments";
+import { dropVoidedDecisions } from "@/lib/achievement-review-decisions";
 import AchievementReviewDecision from "@/models/AchievementReviewDecision";
 import {
   buildReviewListFilters,
@@ -187,11 +188,11 @@ export async function GET(request: NextRequest) {
     const decisionRows = pageIds.length
       ? await AchievementReviewDecision.find({ achievementId: { $in: pageIds } })
           .sort({ createdAt: -1 })
-          .select("achievementId decision reviewerName reviewerRole createdAt")
+          .select("achievementId decision reviewerName reviewerRole createdAt outcome voidsDecisionId")
           .lean()
       : [];
     const lastDecisionById = new Map<string, (typeof decisionRows)[number]>();
-    for (const d of decisionRows) {
+    for (const d of dropVoidedDecisions(decisionRows)) {
       const k = String(d.achievementId);
       if (!lastDecisionById.has(k)) lastDecisionById.set(k, d);
     }

@@ -4,7 +4,12 @@ import mongoose, { Types } from "mongoose";
 import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { mergeReturnedForRevisionWorkflowState } from "@/lib/achievement-workflow-state";
-import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
+import {
+  assertDomainReviewerMayDecide,
+  assertExpectedStatus,
+  reviewErrorStatus,
+  saveWithReviewAudit,
+} from "@/lib/achievement-review-decisions";
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +41,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    assertDomainReviewerMayDecide(gate.user.role, doc.get("status"));
     const previousStatus = String(doc.get("status") || "");
     doc.increment();
 
@@ -59,15 +65,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     doc.set("reviewComments", comments);
     doc.set("workflowState", mergeReturnedForRevisionWorkflowState(doc.get("workflowState")));
 
-    await doc.save();
-    await recordReviewDecision({
-      achievement: doc,
-      user: gate.user,
-      decision: "request_revision",
-      note: message,
-      previousStatus,
-      newStatus: "needs_revision",
-    });
+    await saveWithReviewAudit(
+      {
+        achievement: doc,
+        user: gate.user,
+        decision: "request_revision",
+        note: message,
+        previousStatus,
+        newStatus: "needs_revision",
+      },
+      () => doc.save()
+    );
 
     try {
       await createStudentNotification({
@@ -88,12 +96,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       status: doc.status,
     });
   } catch (e: unknown) {
-    if (isVersionConflict(e)) {
-      return NextResponse.json(
-        { error: "Achievement was changed by another reviewer. Reload and review again." },
-        { status: 409 }
-      );
-    }
+    const reviewErr = reviewErrorStatus(e);
+    if (reviewErr) return NextResponse.json({ error: reviewErr.error }, { status: reviewErr.status });
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH revision]", e);
     return NextResponse.json({ error: msg }, { status: 400 });
