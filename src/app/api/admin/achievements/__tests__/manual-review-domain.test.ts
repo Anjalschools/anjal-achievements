@@ -44,10 +44,11 @@ beforeEach(() => {
 });
 
 describe("admin manual add — review domain", () => {
-  it("baseline is accepted without a domain", async () => {
+  it("a new manual achievement without a domain is rejected, like the student form", async () => {
     const res = await post({});
-    expect(res.status, JSON.stringify(await res.clone().json())).toBeLessThan(300);
-    expect(create.mock.calls[0][0]).not.toHaveProperty("reviewDomain");
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/reviewDomain/);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("stores a valid domain / sub-category", async () => {

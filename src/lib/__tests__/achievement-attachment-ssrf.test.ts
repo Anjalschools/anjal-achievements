@@ -30,6 +30,7 @@ const post = async (extra: Record<string, unknown>) => {
   const { POST } = await import("@/app/api/achievements/route");
   const body = {
     achievementType: "competition",
+    reviewDomain: "cultural",
     achievementName: "math_kangaroo",
     achievementLevel: "school",
     participationType: "individual",

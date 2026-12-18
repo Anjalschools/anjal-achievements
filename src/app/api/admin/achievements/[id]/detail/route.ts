@@ -7,6 +7,7 @@ import { resolveWorkflowDisplayStatus } from "@/lib/achievementWorkflow";
 import { buildDuplicateReviewSummaryForAchievement } from "@/lib/achievement-admin-duplicate-review";
 import AchievementReviewDecision from "@/models/AchievementReviewDecision";
 import { isDomainReviewerRole, resolveResponsibleReviewer, resolveReviewDomain, resolveReviewSubcategory } from "@/lib/achievement-review-domains";
+import { projectAchievementForDomainReviewer } from "@/lib/review-detail-projection";
 import { dropVoidedDecisions } from "@/lib/achievement-review-decisions";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 import { isAiAssistEnabled, logOpenAiRuntimeDiagnostics } from "@/lib/openai-env";
@@ -24,8 +25,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
   try {
     await connectDB();
+    const minimalStudent = isDomainReviewerRole(gate.user.role);
+    // Domain reviewers never even load the student's email / username / studentId.
     const doc = await Achievement.findById(id)
-      .populate("userId", "fullName fullNameAr fullNameEn email grade section studentId username")
+      .populate(
+        "userId",
+        minimalStudent
+          ? "fullName fullNameAr fullNameEn grade section"
+          : "fullName fullNameAr fullNameEn email grade section studentId username"
+      )
       .lean();
 
     if (!doc) {
@@ -58,16 +66,18 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       .limit(50)
       .select("decision reviewerName reviewerRole reviewerDomains achievementDomain achievementSubcategory note previousStatus newStatus createdAt outcome voidsDecisionId")
       .lean();
-    const minimalStudent = isDomainReviewerRole(gate.user.role);
 
     const duplicateReview = await buildDuplicateReviewSummaryForAchievement(id);
 
     return NextResponse.json({
       id: String(a._id),
-      achievement: {
-        ...a,
-        userId: undefined,
-      },
+      // Domain reviewers: strict allow-list. Other roles: unchanged full document (minus userId).
+      achievement: minimalStudent
+        ? projectAchievementForDomainReviewer(a)
+        : {
+            ...a,
+            userId: undefined,
+          },
       computed: {
         approvalStatus,
         pendingReReview,
@@ -103,7 +113,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
                 : user.section === "international"
                   ? "دولي"
                   : String(user.section || ""),
-            studentId: String(user.studentId || ""),
+            studentId: minimalStudent ? "" : String(user.studentId || ""),
             username: minimalStudent ? "" : String(user.username || ""),
           }
         : null,

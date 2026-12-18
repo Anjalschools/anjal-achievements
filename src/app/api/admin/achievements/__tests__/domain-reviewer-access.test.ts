@@ -424,6 +424,38 @@ describe("admin statistics", () => {
   });
 });
 
+describe("review-stats is admin only (trusted DB role)", () => {
+  const EXPECTED: Record<string, number> = {
+    admin: 200,
+    supervisor: 403,
+    sportsReviewer: 403,
+    culturalArabicReviewer: 403,
+    englishReviewer: 403,
+    scienceReviewer: 403,
+    teacher: 403,
+    judge: 403,
+    schoolAdmin: 403,
+    student: 403,
+  };
+  it.each(Object.entries(EXPECTED))("%s → %i", async (role, status) => {
+    currentUser = user(role);
+    const { GET } = await import("@/app/api/admin/achievements/review-stats/route");
+    const res = await GET(req("/api/admin/achievements/review-stats"));
+    expect(res.status).toBe(status);
+    if (status === 403) expect(JSON.stringify(await res.json())).not.toMatch(/technical|unclassified/);
+  });
+  it("anonymous → 401", async () => {
+    currentUser = null;
+    const { GET } = await import("@/app/api/admin/achievements/review-stats/route");
+    expect((await GET(req("/api/admin/achievements/review-stats"))).status).toBe(401);
+  });
+  it("a spoofed role in the query/body cannot elevate (role is read from the DB user)", async () => {
+    currentUser = user("supervisor");
+    const { GET } = await import("@/app/api/admin/achievements/review-stats/route");
+    expect((await GET(req("/api/admin/achievements/review-stats?role=admin"))).status).toBe(403);
+  });
+});
+
 describe("existing roles are unchanged", () => {
   it.each(["admin", "supervisor"])("%s still passes the gate and sees everything", async (role) => {
     currentUser = user(role);

@@ -8,7 +8,6 @@ import {
   REVIEW_DOMAINS,
   buildDomainMongoFilter,
   buildUnclassifiedMongoFilter,
-  isDomainReviewerRole,
 } from "@/lib/achievement-review-domains";
 import { buildReviewListFilters } from "@/lib/achievement-review-list-filters";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
@@ -19,11 +18,12 @@ const STATUS_TABS = ["pending", "needs_revision", "approved", "rejected"] as con
 
 /** Admin statistics: per main domain × status for a submission-date range, plus "not reviewed yet". */
 export async function GET(request: NextRequest) {
-  // Domain reviewers are denied by the gate (no opt-in). Admin-like roles only.
+  // All-domains statistics (incl. technical and unclassified) are ADMIN ONLY. The role comes from the
+  // trusted DB user (getCurrentDbUser inside the gate), never from the request. Domain reviewers are
+  // denied by the gate itself (no opt-in); every other role, including the generic `supervisor`, is refused.
   const gate = await requireAchievementReviewer();
   if (!gate.ok) return gate.response;
-  const role = String(gate.user.role || "");
-  if (isDomainReviewerRole(role) || (role !== "admin" && role !== "supervisor")) {
+  if (String(gate.user.role || "") !== "admin") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

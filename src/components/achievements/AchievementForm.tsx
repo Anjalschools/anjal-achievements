@@ -1000,7 +1000,14 @@ const AchievementForm = ({
         : "Achievement type is required";
     }
 
-    if (!isReviewDomain(String(formData.reviewDomain || ""))) {
+    // New achievements must choose a domain. Editing a legacy record that never had one stays optional
+    // (the server also only enforces it on create); a chosen value is still validated server-side.
+    const isLegacyEditWithoutDomain =
+      !!initialData && !isReviewDomain(String((initialData as Record<string, unknown>).reviewDomain || ""));
+    if (
+      !isReviewDomain(String(formData.reviewDomain || "")) &&
+      !(isLegacyEditWithoutDomain && !String(formData.reviewDomain || ""))
+    ) {
       nextErrors.reviewDomain = isArabic ? "اختر مجال الإنجاز" : "Choose the achievement domain";
     }
 

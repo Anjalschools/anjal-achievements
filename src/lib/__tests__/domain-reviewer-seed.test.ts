@@ -66,19 +66,92 @@ describe("domain reviewer seed", () => {
     expect(users.map((u) => u.passwordHash)).toEqual(hashes);
   });
 
-  it("repairs a wrong role binding and refuses to take over foreign accounts", async () => {
+  const spec0 = buildReviewerAccountSpecs()[0];
+  const legacy = (over: Record<string, unknown>) => ({
+    _id: 99,
+    username: "legacy",
+    email: "legacy@example.com",
+    studentId: "1111111111",
+    role: "student",
+    status: "active",
+    passwordHash: "LEGACY_HASH",
+    mustChangePassword: false,
+    ...over,
+  });
+
+  it.each([
+    ["username", { username: spec0.username }],
+    ["email", { email: spec0.email }],
+    ["studentId", { studentId: spec0.studentId }],
+  ])("existing account matching only %s (different role) → conflict, nothing changed", async (_n, over) => {
+    const { users, store } = memoryStore();
+    const row = legacy(over);
+    users.push(row);
+    const snapshot = JSON.stringify(row);
+    const res = await seedDomainReviewers(store, fastHash, { repair: true });
+    expect(res[0].outcome).toBe("conflict");
+    expect(JSON.stringify(users[0])).toBe(snapshot);
+    expect(users.filter((u) => u.role === spec0.role)).toHaveLength(0);
+    expect(res[0].temporaryPassword).toBeUndefined();
+  });
+
+  it("legacy account owning all three identifiers with a non-reviewer role is never elevated (even with --repair)", async () => {
+    for (const role of ["student", "admin", "teacher", "supervisor"]) {
+      const { users, store } = memoryStore();
+      const row = legacy({ username: spec0.username, email: spec0.email, studentId: spec0.studentId, role });
+      users.push(row);
+      const snapshot = JSON.stringify(row);
+      const res = await seedDomainReviewers(store, fastHash, { repair: true });
+      expect(res[0].outcome, role).toBe("conflict");
+      expect(JSON.stringify(users[0]), role).toBe(snapshot);
+    }
+  });
+
+  it("identifiers split across two accounts → conflict, nothing changed", async () => {
+    const { users, store } = memoryStore();
+    users.push(legacy({ _id: 1, username: spec0.username, email: "a@x.com", studentId: "1" }));
+    users.push(legacy({ _id: 2, username: "b", email: spec0.email, studentId: spec0.studentId }));
+    const before = JSON.stringify(users.slice(0, 2));
+    const res = await seedDomainReviewers(store, fastHash, { repair: true });
+    expect(res[0].outcome).toBe("conflict");
+    expect(JSON.stringify(users.slice(0, 2))).toBe(before); // the other three reviewers are created normally
+    expect(users.filter((u) => u.role === spec0.role)).toHaveLength(0);
+  });
+
+  it("drifted reviewer account: reported as needs_repair, untouched, without --repair", async () => {
     const { users, store } = memoryStore();
     await seedDomainReviewers(store, fastHash);
-    users[0].role = "student";
-    const r1 = await seedDomainReviewers(store, fastHash);
-    expect(r1[0].outcome).toBe("exists_repaired");
-    expect(users[0].role).toBe(buildReviewerAccountSpecs()[0].role);
+    users[0].role = "englishReviewer"; // another reviewer role, same three identifiers
+    users[1].status = "inactive";
+    const before = JSON.stringify(users);
+    const res = await seedDomainReviewers(store, fastHash);
+    expect(res.map((r) => r.outcome)).toEqual(["needs_repair", "needs_repair", "exists_ok", "exists_ok"]);
+    expect(JSON.stringify(users)).toBe(before);
+  });
 
-    const other = memoryStore();
-    other.users.push({ _id: 99, username: "someone", email: buildReviewerAccountSpecs()[0].email, studentId: "1" });
-    const r2 = await seedDomainReviewers(other.store, fastHash);
-    expect(r2[0].outcome).toBe("conflict");
-    expect(other.users).toHaveLength(1 + 3);
+  it("explicit --repair on a provable reviewer account fixes role/status, forces password change, keeps the hash", async () => {
+    const { users, store } = memoryStore();
+    await seedDomainReviewers(store, fastHash);
+    const hash = users[0].passwordHash;
+    users[0].role = "englishReviewer";
+    users[0].status = "inactive";
+    users[0].mustChangePassword = false;
+    const res = await seedDomainReviewers(store, fastHash, { repair: true });
+    expect(res[0].outcome).toBe("exists_repaired");
+    expect(users[0]).toMatchObject({ role: spec0.role, status: "active", mustChangePassword: true });
+    expect(users[0].passwordHash).toBe(hash);
+    expect(res[0].temporaryPassword).toBeUndefined();
+  });
+
+  it("passwords of existing accounts are never changed across any outcome", async () => {
+    const { users, store } = memoryStore();
+    await seedDomainReviewers(store, fastHash);
+    users.push(legacy({ username: "other" }));
+    users[1].role = "student"; // would-be hijack of reviewer #2 (all three identifiers match)
+    const hashes = users.map((u) => u.passwordHash);
+    await seedDomainReviewers(store, fastHash);
+    await seedDomainReviewers(store, fastHash, { repair: true });
+    expect(users.map((u) => u.passwordHash)).toEqual(hashes);
   });
 
   it("password generator is random and local-uri guard works", () => {

@@ -153,6 +153,10 @@ export async function POST(request: NextRequest) {
     if (!reviewClass.ok) {
       return NextResponse.json({ error: reviewClass.error }, { status: 400 });
     }
+    // Manual add always creates a NEW achievement: the main domain is mandatory here too.
+    if (!reviewClass.reviewDomain) {
+      return NextResponse.json({ error: "reviewDomain is required" }, { status: 400 });
+    }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
 

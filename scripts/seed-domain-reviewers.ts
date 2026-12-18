@@ -9,6 +9,10 @@
  *   text, written to a file or sent to any log.
  * - Every new account has mustChangePassword=true.
  * - Re-running never resets an existing password and never creates duplicates.
+ * - An existing account is NEVER converted into a reviewer: if username, email or studentId is used by
+ *   any account that is not the exact reviewer account (all three match + a reviewer role), the outcome is
+ *   `conflict` and nothing changes. `--repair` (explicit) may only fix role/status of such an exact
+ *   reviewer account and forces mustChangePassword=true; passwords are never touched.
  * - Refuses to touch a non-local database unless --allow-remote is passed (requires explicit
  *   approval to run against production).
  *
@@ -31,6 +35,7 @@ dotenv.config({ path: path.join(process.cwd(), ".env") });
 
 const apply = process.argv.includes("--apply");
 const allowRemote = process.argv.includes("--allow-remote");
+const repair = process.argv.includes("--repair");
 
 async function main() {
   if (!apply) {
@@ -51,7 +56,7 @@ async function main() {
       (await User.find({
         $or: [{ username: spec.username }, { email: spec.email }, { studentId: spec.studentId }],
       })
-        .select("username email studentId role")
+        .select("username email studentId role status")
         .lean()) as never,
     create: async (doc) => {
       await User.create(doc);
@@ -61,7 +66,7 @@ async function main() {
     },
   };
 
-  const results = await seedDomainReviewers(store, (p) => bcrypt.hash(p, 10));
+  const results = await seedDomainReviewers(store, (p) => bcrypt.hash(p, 10), { repair });
   console.log("Result:");
   for (const r of results) console.log(`  ${r.username}  ${r.outcome}${r.detail ? ` (${r.detail})` : ""}`);
   const created = results.filter((r) => r.temporaryPassword);

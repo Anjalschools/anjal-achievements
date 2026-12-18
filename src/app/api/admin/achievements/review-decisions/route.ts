@@ -6,6 +6,7 @@ import { requireAchievementReviewer } from "@/lib/review-auth";
 import { requirePermission } from "@/lib/requirePermission";
 import { PERMISSIONS } from "@/constants/permissions";
 import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
+import { findOrphanReviewDecisions } from "@/lib/achievement-review-decisions";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,9 @@ export async function GET(request: NextRequest) {
   try {
     await connectDB();
     const sp = request.nextUrl.searchParams;
+    if (sp.get("orphans") === "1") {
+      return NextResponse.json({ orphans: await findOrphanReviewDecisions() });
+    }
     const page = Math.max(1, parseInt(sp.get("page") || "1", 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(sp.get("limit") || "30", 10) || 30));
 

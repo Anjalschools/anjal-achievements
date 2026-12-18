@@ -289,6 +289,10 @@ export async function POST(request: NextRequest) {
     if (!reviewClass.ok) {
       return NextResponse.json({ error: reviewClass.error }, { status: 400 });
     }
+    // A NEW achievement must carry a valid main review domain (sub-category only with sportsArts, checked above).
+    if (!reviewClass.reviewDomain) {
+      return NextResponse.json({ error: "reviewDomain is required" }, { status: 400 });
+    }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
 
@@ -352,7 +356,7 @@ export async function POST(request: NextRequest) {
       participationType: normalized.participationType,
       resultType: normalized.resultType,
       inferredField: resolvedInferredField,
-      // Stored only when the client sent a valid main domain; legacy clients keep deriving it.
+      // Required and validated above for new achievements.
       ...(reviewClass.reviewDomain
         ? {
             reviewDomain: reviewClass.reviewDomain,

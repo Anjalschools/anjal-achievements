@@ -51,15 +51,12 @@ vi.mock("@/models/Achievement", () => {
     },
   };
 });
-vi.mock("@/models/AchievementReviewDecision", () => ({
-  default: {
-    create: vi.fn(async (d: Record<string, unknown>) => {
-      if (auditCreateFails && !d.outcome) throw new Error("db down");
-      decisionRows.push(d);
-      return { ...d, _id: `row${decisionRows.length}` };
-    }),
-  },
-}));
+const defaultCreate = async (d: Record<string, unknown>) => {
+  if (auditCreateFails && !d.outcome) throw new Error("db down");
+  decisionRows.push(d);
+  return { ...d, _id: `row${decisionRows.length}` };
+};
+vi.mock("@/models/AchievementReviewDecision", () => ({ default: { create: vi.fn() } }));
 vi.mock("@/lib/audit-log-service", () => ({ logAuditEvent: securityLog, actorFromUser: () => ({}) }));
 vi.mock("@/lib/student-notifications", () => ({ achievementDisplayTitle: () => "t", createStudentNotification: vi.fn() }));
 vi.mock("@/lib/certificate-issue", () => ({ tryIssueCertificateForAchievementDoc: vi.fn() }));
@@ -89,7 +86,10 @@ const call = async (route: "approve" | "revision" | "reject", extra: Record<stri
 };
 const ROUTES = ["approve", "revision", "reject"] as const;
 
-beforeEach(() => {
+beforeEach(async () => {
+  const mod = await import("@/models/AchievementReviewDecision");
+  (mod.default.create as any).mockReset();
+  (mod.default.create as any).mockImplementation(defaultCreate);
   store[ID] = { _id: ID, status: "pending_review", reviewDomain: "sportsArts", reviewSubcategory: "visual_arts" };
   currentUser = user("sportsReviewer");
   saveError = null;
@@ -137,6 +137,10 @@ describe("mandatory audit write (audit-first, fail closed)", () => {
     (mod.default.create as any).mockImplementationOnce(async (d: any) => {
       decisionRows.push(d);
       return { ...d, _id: "row1" };
+    });
+    // the void write and its single retry both fail
+    (mod.default.create as any).mockImplementationOnce(async () => {
+      throw new Error("db down");
     });
     (mod.default.create as any).mockImplementationOnce(async () => {
       throw new Error("db down");
@@ -215,5 +219,35 @@ describe("dropVoidedDecisions", () => {
       { _id: "a" },
     ];
     expect(dropVoidedDecisions(rows).map((r) => r._id)).toEqual(["a"]);
+  });
+});
+
+describe("partial-failure detection (audit-first design)", () => {
+  it("a failed first void write is retried once and succeeds (no orphan)", async () => {
+    saveError = new Error("disk");
+    const mod = await import("@/models/AchievementReviewDecision");
+    let calls = 0;
+    (mod.default.create as any).mockImplementation(async (d: any) => {
+      calls++;
+      if (calls === 2) throw new Error("blip"); // first void attempt fails
+      decisionRows.push(d);
+      return { ...d, _id: `row${decisionRows.length}` };
+    });
+    await call("approve");
+    expect(decisionRows.map((r) => r.outcome ?? "recorded")).toEqual(["recorded", "not_applied"]);
+  });
+
+  it("save fails AND the void write fails twice → orphan row is detectable and logged", async () => {
+    saveError = new Error("disk");
+    const mod = await import("@/models/AchievementReviewDecision");
+    (mod.default.create as any).mockImplementation(async (d: any) => {
+      if (d.outcome === "not_applied") throw new Error("db down");
+      decisionRows.push(d);
+      return { ...d, _id: "orphan1" };
+    });
+    expect((await call("approve")).status).toBe(400);
+    expect(decisionRows).toHaveLength(1);
+    expect(securityLog.mock.calls.some((c) => (c[0] as any).metadata?.stage === "compensate")).toBe(true);
+    expect(store[ID].status).toBe("pending_review"); // status change never applied
   });
 });

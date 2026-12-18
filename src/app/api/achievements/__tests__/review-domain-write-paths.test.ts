@@ -82,11 +82,13 @@ beforeEach(() => {
 });
 
 describe("student POST /api/achievements — review domain", () => {
-  it("baseline payload is accepted and keeps working without a domain (legacy clients)", async () => {
-    const res = await post({});
-    expect(res.status, JSON.stringify(await res.clone().json())).toBeLessThan(300);
-    const data = create.mock.calls[0][0];
-    expect(data).not.toHaveProperty("reviewDomain");
+  it("a NEW achievement without reviewDomain is rejected (domain is mandatory on create)", async () => {
+    for (const extra of [{}, { reviewDomain: "" }, { reviewDomain: null }, { reviewDomain: "   " }]) {
+      const res = await post(extra);
+      expect(res.status, JSON.stringify(extra)).toBe(400);
+      expect((await res.json()).error).toMatch(/reviewDomain/);
+    }
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("stores a valid domain and sub-category", async () => {
@@ -119,6 +121,22 @@ describe("student PUT /api/achievements/[id] — review domain", () => {
     const r = await put({});
     expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
     expect(setOf()).not.toHaveProperty("reviewDomain");
+  });
+
+  it("editing a legacy record that has no domain still works without forcing one", async () => {
+    delete stored.reviewDomain;
+    const r = await put({});
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
+    expect(setOf()).not.toHaveProperty("reviewDomain");
+  });
+
+  it("editing a legacy record may still add a valid domain; an incompatible sub-category is refused", async () => {
+    delete stored.reviewDomain;
+    expect((await put({ reviewDomain: "english" })).status).toBe(200);
+    expect(setOf()).toMatchObject({ reviewDomain: "english" });
+    findByIdAndUpdate.mockClear();
+    expect((await put({ reviewDomain: "english", reviewSubcategory: "vocal_performance" })).status).toBe(400);
+    expect(findByIdAndUpdate).not.toHaveBeenCalled();
   });
 
   it("updates to a valid domain (sub-category cleared when not sportsArts)", async () => {
