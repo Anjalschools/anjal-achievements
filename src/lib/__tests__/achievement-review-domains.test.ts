@@ -48,27 +48,48 @@ const samples: Sample[] = [
   ["legacy cultural classification", { achievementClassification: "cultural" }, "cultural", null],
   ["legacy mathematics", { inferredField: "mathematics" }, "math", null],
   ["legacy kangaroo", { achievementName: "kangaroo" }, "math", null],
-  ["legacy physics olympiad", { achievementType: "olympiad", olympiadField: "physics" }, "science", null],
+  ["legacy physics olympiad → talent (owner decision A1)", { achievementType: "olympiad", olympiadField: "physics" }, "talent", null],
   ["legacy robotics", { inferredField: "robotics" }, "technical", null],
   ["legacy cybersecurity", { inferredField: "cybersecurity" }, "technical", null],
   ["legacy AI", { inferredField: "artificial_intelligence" }, "technical", null],
   // conflicting indicators
-  ["robotics + olympiad type", { achievementType: "olympiad", inferredField: "robotics" }, "technical", null],
-  ["informatics olympiad field", { achievementType: "olympiad", olympiadField: "informatics", achievementClassification: "academic" }, "technical", null],
-  ["math inside scientific olympiad", { achievementType: "olympiad", achievementClassification: "academic", olympiadField: "mathematics" }, "math", null],
+  ["robotics + olympiad type → talent (A1 beats the subject)", { achievementType: "olympiad", inferredField: "robotics" }, "talent", null],
+  ["informatics olympiad field", { achievementType: "olympiad", olympiadField: "informatics", achievementClassification: "academic" }, "talent", null],
+  ["math inside scientific olympiad → talent (A1)", { achievementType: "olympiad", achievementClassification: "academic", olympiadField: "mathematics" }, "talent", null],
   ["english inside cultural activity", { achievementClassification: "cultural", inferredField: "english" }, "english", null],
   ["toefl inside cultural activity", { achievementClassification: "cultural", achievementType: "toefl" }, "english", null],
   ["sports beats academic", { inferredField: "sports", achievementClassification: "academic" }, "sportsArts", "physical_sports"],
   ["arabic beats academic", { inferredField: "arabic_language", achievementClassification: "academic" }, "arabic", null],
   ["math field beats technical classification", { achievementClassification: "technical", inferredField: "math" }, "math", null],
+  // owner-approved decisions (A1–A9, PD1) — evaluated before the legacy evidence rules
+  ["stored talent", { reviewDomain: "talent" }, "talent", null],
+  ["stored studentGuidance", { reviewDomain: "studentGuidance" }, "studentGuidance", null],
+  ["A2 gifted discovery", { achievementType: "gifted_discovery", inferredField: "general_talent" }, "talent", null],
+  ["A3 mawhiba annual (math subject)", { achievementType: "mawhiba_annual", inferredField: "mathematics" }, "talent", null],
+  ["A4 qudrat → math", { achievementType: "qudrat" }, "math", null],
+  ["A4 qudrat beats a science-like field", { achievementType: "qudrat", inferredField: "academic_development" }, "math", null],
+  ["A5 sat → science", { achievementType: "sat", inferredField: "academic_development" }, "science", null],
+  ["A6 toefl → english", { achievementType: "toefl", inferredField: "academic_development" }, "english", null],
+  ["A7 early university admission", { achievementCategory: "early_university_admission", inferredField: "academic_development" }, "studentGuidance", null],
+  ["A8 excellence_program with an award code", { achievementType: "excellence_program", achievementName: "sheikh_abdulwahab_mousa" }, "studentGuidance", null],
+  ["A8 needs the type: award code on another type is not decided", { achievementType: "competition", achievementName: "sheikh_abdulwahab_mousa" }, null, null],
+  ["excellence_program with a legacy name is NOT decided", { achievementType: "excellence_program", achievementName: "legacy text" }, null, null],
+  ["A9 volunteering name", { achievementType: "program", achievementName: "social_volunteer_programs" }, "studentGuidance", null],
+  ["PD1 volunteering field alone", { achievementType: "program", inferredField: "social_work_excellence", achievementName: "legacy text" }, "studentGuidance", null],
+  ["A9 and PD1 together are one domain", { achievementName: "social_volunteer_programs", inferredField: "social_work_excellence" }, "studentGuidance", null],
+  ["generic words never decide: general_talent alone", { achievementType: "competition", inferredField: "general_talent" }, null, null],
+  ["generic words never decide: excellence alone", { achievementType: "competition", inferredField: "excellence" }, null, null],
+  ["conflict: olympiad + early admission → unclassified (not resolved by order)", { achievementType: "olympiad", achievementCategory: "early_university_admission" }, null, null],
+  ["conflict: gifted discovery + volunteering name → unclassified", { achievementType: "gifted_discovery", achievementName: "social_volunteer_programs" }, null, null],
+  ["conflict: qudrat + sat-like pair of different domains", { achievementType: "qudrat", achievementCategory: "early_university_admission" }, null, null],
   // unclassified
   ["other", { achievementType: "other", inferredField: "other" }, null, null],
   ["empty", {}, null, null],
 ];
 
 describe("main domains and sub-categories", () => {
-  it("has exactly seven main domains and nine sub-categories", () => {
-    expect(REVIEW_DOMAINS).toHaveLength(7);
+  it("has exactly nine main domains and nine sub-categories", () => {
+    expect(REVIEW_DOMAINS).toHaveLength(9);
     expect(REVIEW_SUBCATEGORIES).toHaveLength(9);
     for (const d of REVIEW_DOMAINS) {
       const def = DOMAIN_DEFINITIONS[d];
@@ -87,10 +108,20 @@ describe("main domains and sub-categories", () => {
     expect(subcategoriesForDomain("technical")).toHaveLength(0);
   });
 
-  it("every one of the seven domains has a responsible supervisor role; exactly five supervisor roles; no sixth", () => {
+  it("every one of the nine domains has exactly one responsible supervisor role; exactly eight supervisor roles; no ninth", () => {
     expect([...DOMAIN_REVIEWER_ROLES].sort()).toEqual(
-      ["culturalArabicReviewer", "englishReviewer", "scienceReviewer", "sportsReviewer", "technicalReviewer"]
+      ["culturalArabicReviewer", "englishReviewer", "mathReviewer", "scienceReviewer", "sportsReviewer", "studentGuidanceReviewer", "talentReviewer", "technicalReviewer"]
     );
+    // property: every domain → one reviewer; every role covers at least one domain; no domain is shared by two roles
+    const owners = new Map<string, string>();
+    for (const r of DOMAIN_REVIEWER_ROLES) {
+      expect(domainsForReviewerRole(r).length).toBeGreaterThan(0);
+      for (const d of domainsForReviewerRole(r)) {
+        expect(owners.has(d), `${d} is covered by two roles`).toBe(false);
+        owners.set(d, r);
+      }
+    }
+    expect([...owners.keys()].sort()).toEqual([...REVIEW_DOMAINS].sort());
     for (const d of REVIEW_DOMAINS) expect(isDomainReviewerRole(DOMAIN_DEFINITIONS[d].reviewer)).toBe(true);
     expect(REVIEW_DOMAINS.filter((d) => DOMAIN_DEFINITIONS[d].reviewer === "technicalReviewer")).toEqual(["technical"]);
     expect([...domainsForReviewerRole("technicalReviewer")]).toEqual(["technical"]);
@@ -100,7 +131,10 @@ describe("main domains and sub-categories", () => {
     expect([...domainsForReviewerRole("sportsReviewer")]).toEqual(["sportsArts"]);
     expect([...domainsForReviewerRole("culturalArabicReviewer")].sort()).toEqual(["arabic", "cultural"]);
     expect([...domainsForReviewerRole("englishReviewer")]).toEqual(["english"]);
-    expect([...domainsForReviewerRole("scienceReviewer")].sort()).toEqual(["math", "science"]);
+    expect([...domainsForReviewerRole("scienceReviewer")]).toEqual(["science"]); // science ONLY
+    expect([...domainsForReviewerRole("mathReviewer")]).toEqual(["math"]); // math ONLY
+    expect([...domainsForReviewerRole("talentReviewer")]).toEqual(["talent"]);
+    expect([...domainsForReviewerRole("studentGuidanceReviewer")]).toEqual(["studentGuidance"]);
     for (const r of ["admin", "student", "supervisor", "", undefined]) expect(domainsForReviewerRole(r)).toEqual([]);
   });
 
@@ -152,16 +186,36 @@ describe("reviewer scope filters (what each supervisor may see)", () => {
   const arabic = { reviewDomain: "arabic" };
   const english = { reviewDomain: "english" };
   const technical = { reviewDomain: "technical" };
-  const legacyTech = { achievementType: "olympiad", inferredField: "robotics" };
+  const talent = { reviewDomain: "talent" };
+  const guidance = { reviewDomain: "studentGuidance" };
+  const legacyTech = { inferredField: "robotics" }; // (an olympiad would now be talent)
 
   it("sports reviewer: sports, arts and music allowed; mathematics refused", () => {
     for (const d of [sports, art, music, legacySports]) expect(sees("sportsReviewer", d)).toBe(true);
     expect(sees("sportsReviewer", math)).toBe(false);
   });
-  it("science reviewer: science and mathematics allowed", () => {
+  it("science reviewer: science ONLY — mathematics, talent and guidance refused", () => {
     expect(sees("scienceReviewer", science)).toBe(true);
-    expect(sees("scienceReviewer", math)).toBe(true);
-    for (const d of [sports, art, cultural, arabic, english]) expect(sees("scienceReviewer", d)).toBe(false);
+    for (const d of [math, talent, guidance, sports, art, cultural, arabic, english]) expect(sees("scienceReviewer", d)).toBe(false);
+  });
+  it("math reviewer: math ONLY — science refused (no implicit overlap)", () => {
+    expect(sees("mathReviewer", math)).toBe(true);
+    expect(sees("mathReviewer", { achievementType: "qudrat" })).toBe(true);
+    for (const d of [science, talent, guidance, sports, cultural, arabic, english, technical]) expect(sees("mathReviewer", d)).toBe(false);
+  });
+  it("talent reviewer sees talent only; guidance reviewer sees guidance only (isolated both ways)", () => {
+    expect(sees("talentReviewer", talent)).toBe(true);
+    expect(sees("talentReviewer", { achievementType: "olympiad", inferredField: "robotics" })).toBe(true);
+    expect(sees("talentReviewer", guidance)).toBe(false);
+    expect(sees("studentGuidanceReviewer", guidance)).toBe(true);
+    expect(sees("studentGuidanceReviewer", { achievementType: "program", inferredField: "social_work_excellence" })).toBe(true);
+    expect(sees("studentGuidanceReviewer", talent)).toBe(false);
+    expect(sees("studentGuidanceReviewer", { achievementType: "olympiad" })).toBe(false);
+  });
+  it("a real conflict between two decisions is invisible to every supervisor (admin only)", () => {
+    const conflict = { achievementType: "olympiad", achievementCategory: "early_university_admission" };
+    for (const r of DOMAIN_REVIEWER_ROLES) expect(sees(r, conflict)).toBe(false);
+    expect(matches(buildUnclassifiedMongoFilter(), conflict)).toBe(true);
   });
   it("cultural/Arabic reviewer: cultural and Arabic allowed", () => {
     expect(sees("culturalArabicReviewer", cultural)).toBe(true);
@@ -223,7 +277,9 @@ describe("certainty (read-only legacy audit)", () => {
     [{ inferredField: "sports" }, "high"],
     [{ inferredField: "arabic_language" }, "low"],
     [{ achievementClassification: "cultural" }, "low"],
-    [{ achievementType: "olympiad" }, "low"],
+    [{ achievementType: "olympiad" }, "high"],
+    [{ inferredField: "social_work_excellence" }, "low"],
+    [{ achievementType: "olympiad", achievementCategory: "early_university_admission" }, "none"],
     [{ inferredField: "music" }, "low"],
     [{}, "none"],
   ])("%j → %s", (doc, expected) => {

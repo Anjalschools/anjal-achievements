@@ -3,6 +3,8 @@
  * Keep in sync with `User.role` enum in `src/models/User.ts`.
  */
 
+import { DOMAIN_REVIEWER_ROLES as DOMAIN_REVIEWER_ROLE_LIST } from "@/lib/achievement-review-domains";
+
 const STAFF_ROLES = new Set<string>([
   "admin",
   "supervisor",
@@ -14,7 +16,8 @@ const STAFF_ROLES = new Set<string>([
 const ALUMNI_ADMIN_ROLE = "alumniAdmin";
 const PARTNERSHIP_SUPERVISOR_ROLE = "partnershipSupervisor";
 const DOMAIN_REVIEWER_HOME = "/admin/achievements/review";
-const DOMAIN_REVIEWER_ROLES = new Set<string>(["sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer", "technicalReviewer"]);
+/** Single source of truth: the reviewer roles are defined once in achievement-review-domains. */
+const DOMAIN_REVIEWER_ROLES = new Set<string>(DOMAIN_REVIEWER_ROLE_LIST);
 
 /** Aliases that may appear from older clients or future schema — map to the same staff landing. */
 const STAFF_ROLE_ALIASES: Record<string, string> = {

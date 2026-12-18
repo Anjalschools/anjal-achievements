@@ -20,6 +20,9 @@ const USERNAME_BY_ROLE: Record<DomainReviewerRole, string> = {
   culturalArabicReviewer: "supervisor.culture",
   englishReviewer: "supervisor.english",
   technicalReviewer: "supervisor.technical",
+  mathReviewer: "supervisor.math",
+  talentReviewer: "supervisor.talent",
+  studentGuidanceReviewer: "supervisor.studentGuidance",
 };
 
 /** Reserved 10-digit ids (same convention as the bootstrap admin: 9000000001). */
@@ -29,6 +32,9 @@ const STUDENT_ID_BY_ROLE: Record<DomainReviewerRole, string> = {
   englishReviewer: "9000000013",
   scienceReviewer: "9000000014",
   technicalReviewer: "9000000015",
+  mathReviewer: "9000000016",
+  talentReviewer: "9000000017",
+  studentGuidanceReviewer: "9000000018",
 };
 
 export const buildReviewerAccountSpecs = (): ReviewerAccountSpec[] =>
@@ -95,7 +101,7 @@ const REVIEWER_ROLE_SET = new Set<string>(DOMAIN_REVIEWER_ROLES);
  *  - nothing found                              → create (shared initial password hashed, mustChangePassword=true)
  *  - exactly one account matching username AND email AND studentId, role == spec.role, active
  *                                               → exists_ok, nothing touched
- *  - same single account, already one of the five reviewer roles but role/status drifted
+ *  - same single account, already one of the eight reviewer roles but role/status drifted
  *                                               → needs_repair (nothing touched) unless `repair` is set
  *  - anything else (any identifier owned by another account, several matches, a non-reviewer role)
  *                                               → conflict, NOTHING changed

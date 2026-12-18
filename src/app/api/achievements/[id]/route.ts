@@ -1,4 +1,4 @@
-import { validateReviewClassification } from "@/lib/achievement-review-domains";
+import { applyExplicitReviewDomain, validateReviewClassification } from "@/lib/achievement-review-domains";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
@@ -277,6 +277,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
     const inferredFieldOverride = clampInferredFieldToAllowlist(body.inferredField);
     const resolvedInferredField = inferredFieldOverride || fieldInference.field;
+    // Owner-approved decision rules beat the browser's choice; a conflict clears the stored domain (admin only).
+    const enforcedClass = applyExplicitReviewDomain(reviewClass, {
+      achievementType,
+      achievementCategory,
+      achievementName: finalName,
+      inferredField: resolvedInferredField,
+    });
 
     const scoringConfig = await getScoringConfig();
     const scoreResult = calculateAchievementScore({
@@ -317,12 +324,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       otherResultText: String(body.otherResultText || existing.otherResultText || "").trim() || undefined,
       inferredField: resolvedInferredField,
       // Stored only when the client sent a valid main domain; legacy clients keep deriving it.
-      ...(reviewClass.reviewDomain
+      ...(enforcedClass.reviewDomain
         ? {
-            reviewDomain: reviewClass.reviewDomain,
-            reviewSubcategory: reviewClass.reviewSubcategory ?? null,
+            reviewDomain: enforcedClass.reviewDomain,
+            reviewSubcategory: enforcedClass.reviewSubcategory,
           }
-        : {}),
+        : enforcedClass.source === "conflict"
+          ? { reviewDomain: null, reviewSubcategory: null }
+          : {}),
       score: scoreResult.score,
       scoreBreakdown: scoreResult.scoreBreakdown,
       achievementYear: achievementYearNext,

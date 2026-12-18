@@ -946,6 +946,7 @@ const AdminAchievementsReviewPageContent = () => {
                       {isAr ? DOMAIN_DEFINITIONS[d].ar : DOMAIN_DEFINITIONS[d].en}
                     </option>
                   ))}
+                  <option value="unclassified">{isAr ? "غير مصنف" : "Unclassified"}</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1 font-semibold text-text">

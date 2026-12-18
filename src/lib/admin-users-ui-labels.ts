@@ -15,8 +15,11 @@ export const adminRoleLabel = (role: string, isAr: boolean): string => {
     sportsReviewer: ["مشرف الإنجازات الرياضية", "Sports achievements reviewer"],
     culturalArabicReviewer: ["مشرف الإنجازات الثقافية واللغة العربية", "Cultural & Arabic reviewer"],
     englishReviewer: ["مشرف اللغة الإنجليزية", "English language reviewer"],
-    scienceReviewer: ["مشرف الإنجازات العلمية", "Scientific achievements reviewer"],
+    scienceReviewer: ["مشرف العلوم", "Science reviewer"],
     technicalReviewer: ["مشرف المجال التقني", "Technical reviewer"],
+    mathReviewer: ["مشرف الرياضيات", "Mathematics reviewer"],
+    talentReviewer: ["مشرف الموهبة", "Talent reviewer"],
+    studentGuidanceReviewer: ["مشرف الإرشاد الطلابي", "Student guidance reviewer"],
   };
   const p = m[role];
   return p ? (isAr ? p[0] : p[1]) : role;
@@ -38,6 +41,9 @@ export const adminRoleBadgeClass = (role: string): string => {
     englishReviewer: "bg-blue-100 text-blue-900 ring-blue-200",
     scienceReviewer: "bg-yellow-100 text-yellow-900 ring-yellow-200",
     technicalReviewer: "bg-slate-100 text-slate-900 ring-slate-200",
+    mathReviewer: "bg-red-100 text-red-900 ring-red-200",
+    talentReviewer: "bg-purple-100 text-purple-900 ring-purple-200",
+    studentGuidanceReviewer: "bg-green-100 text-green-900 ring-green-200",
   };
   return c[role] || "bg-gray-100 text-gray-800 ring-gray-200";
 };
@@ -69,6 +75,9 @@ export const ROLE_OPTIONS_FOR_FORM: { value: AdminManageableRole; ar: string; en
   { value: "sportsReviewer", ar: "مشرف الإنجازات الرياضية", en: "Sports achievements reviewer" },
   { value: "culturalArabicReviewer", ar: "مشرف الإنجازات الثقافية واللغة العربية", en: "Cultural & Arabic reviewer" },
   { value: "englishReviewer", ar: "مشرف اللغة الإنجليزية", en: "English language reviewer" },
-  { value: "scienceReviewer", ar: "مشرف الإنجازات العلمية", en: "Scientific achievements reviewer" },
+  { value: "scienceReviewer", ar: "مشرف العلوم", en: "Science reviewer" },
   { value: "technicalReviewer", ar: "مشرف المجال التقني", en: "Technical reviewer" },
+  { value: "mathReviewer", ar: "مشرف الرياضيات", en: "Mathematics reviewer" },
+  { value: "talentReviewer", ar: "مشرف الموهبة", en: "Talent reviewer" },
+  { value: "studentGuidanceReviewer", ar: "مشرف الإرشاد الطلابي", en: "Student guidance reviewer" },
 ];

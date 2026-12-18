@@ -34,8 +34,8 @@ const render = (role: string, r: AdminAchievementReviewListRow) =>
   );
 
 describe("review detail screen — role gate", () => {
-  it("allows the five domain reviewer roles and the legacy roles", () => {
-    expect(DOMAIN_REVIEWER_ROLES).toHaveLength(5);
+  it("allows the eight domain reviewer roles and the legacy roles", () => {
+    expect(DOMAIN_REVIEWER_ROLES).toHaveLength(8);
     for (const role of DOMAIN_REVIEWER_ROLES) expect(canOpenReviewDetailScreen(role)).toBe(true);
     for (const role of ["admin", "supervisor", "schoolAdmin", "teacher", "judge"]) {
       expect(canOpenReviewDetailScreen(role)).toBe(true);

@@ -60,6 +60,14 @@ describe("review list filters", () => {
     expect(all(parts, { reviewDomain: "math", createdAt: new Date("2025-06-01") })).toBe(false);
   });
 
+  it("'unclassified' domain filter: admin only (a supervisor is refused, admin gets the unclassified filter)", () => {
+    expect(buildReviewListFilters({ domain: "unclassified", viewerIsDomainReviewer: true }).ok).toBe(false);
+    const admin = build({ domain: "unclassified" });
+    expect(all(admin.parts, {})).toBe(true);
+    expect(all(admin.parts, { reviewDomain: "math" })).toBe(false);
+    expect(all(admin.parts, { achievementType: "olympiad", achievementCategory: "early_university_admission" })).toBe(true); // conflict
+  });
+
   it("sub-category filter works across domains ('all' domain) and legacy sports", () => {
     const parts = build({ subcategory: "physical_sports" }).parts;
     expect(all(parts, { reviewDomain: "sportsArts", reviewSubcategory: "physical_sports" })).toBe(true);
@@ -72,7 +80,7 @@ describe("review list filters", () => {
     expect(build({ reviewer: "scienceReviewer" }).reviewer).toBe("scienceReviewer");
     expect(build({ reviewer: "admin" }).reviewer).toBe("admin");
     const science = buildReviewerFilterPart("scienceReviewer", ["abc"]);
-    expect(matches(science, { _id: "x", reviewDomain: "math" })).toBe(true);
+    expect(matches(science, { _id: "x", reviewDomain: "math" })).toBe(false); // math has its own supervisor now
     expect(matches(science, { _id: "x", reviewDomain: "science" })).toBe(true);
     expect(matches(science, { _id: "abc", reviewDomain: "cultural" })).toBe(true);
     expect(matches(science, { _id: "x", reviewDomain: "technical" })).toBe(false);

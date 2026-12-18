@@ -1,20 +1,22 @@
 /**
  * SINGLE SOURCE OF TRUTH for achievement review domains.
  *
- * Seven main domains (stable internal ids), nine sub-categories (all under `sportsArts`), and the
- * five reviewer roles. Everything else — add/edit form, admin + reviewer screens, API routes,
+ * Nine main domains (stable internal ids), nine sub-categories (all under `sportsArts`), and the
+ * eight reviewer roles (one independent supervisor scope per domain group). Everything else — add/edit form, admin + reviewer screens, API routes,
  * MongoDB scope filters, statistics, audit log — reads from this file. Do not re-implement the
  * distribution anywhere else.
  *
  *   domain      reviewer                             notes
  *   ---------   ----------------------------------   ---------------------------------------
- *   english     englishReviewer
- *   math        scienceReviewer                      independent of physical sports
- *   arabic      culturalArabicReviewer
- *   science     scienceReviewer
- *   technical   technicalReviewer                    not part of science (admin sees it too)
- *   cultural    culturalArabicReviewer
- *   sportsArts  sportsReviewer                       physical sports + arts + music via sub-categories
+ *   english         englishReviewer
+ *   math            mathReviewer                     independent of science and of physical sports
+ *   arabic          culturalArabicReviewer
+ *   science         scienceReviewer                  science ONLY (math has its own reviewer)
+ *   technical       technicalReviewer                not part of science (admin sees it too)
+ *   cultural        culturalArabicReviewer
+ *   sportsArts      sportsReviewer                   physical sports + arts + music via sub-categories
+ *   talent          talentReviewer                   Mawhiba, olympiads, Nasmo, Anjal distinction programmes
+ *   studentGuidance studentGuidanceReviewer          Tamayuz programme, volunteering, early university admission
  *
  * Each achievement has exactly one main domain and an optional sub-category:
  *  1. the stored `reviewDomain` / `reviewSubcategory` (new submissions, validated server-side), or
@@ -24,6 +26,8 @@
  * Client-safe (no server-only imports).
  */
 
+import { EXCELLENCE_PROGRAM_OPTIONS } from "@/constants/achievement-options";
+
 export const REVIEW_DOMAINS = [
   "english",
   "math",
@@ -32,6 +36,8 @@ export const REVIEW_DOMAINS = [
   "technical",
   "cultural",
   "sportsArts",
+  "talent",
+  "studentGuidance",
 ] as const;
 export type ReviewDomain = (typeof REVIEW_DOMAINS)[number];
 
@@ -41,6 +47,9 @@ export const DOMAIN_REVIEWER_ROLES = [
   "englishReviewer",
   "scienceReviewer",
   "technicalReviewer",
+  "mathReviewer",
+  "talentReviewer",
+  "studentGuidanceReviewer",
 ] as const;
 export type DomainReviewerRole = (typeof DOMAIN_REVIEWER_ROLES)[number];
 
@@ -69,7 +78,7 @@ export const DOMAIN_DEFINITIONS: Record<ReviewDomain, DomainDefinition> = {
     en: "Mathematics",
     descriptionAr: "مسابقات وأولمبيادات الرياضيات والتحديات الحسابية (مستقلة عن الرياضة البدنية).",
     descriptionEn: "Mathematics competitions, olympiads and numeric challenges (not physical sports).",
-    reviewer: "scienceReviewer",
+    reviewer: "mathReviewer",
   },
   arabic: {
     id: "arabic",
@@ -110,6 +119,22 @@ export const DOMAIN_DEFINITIONS: Record<ReviewDomain, DomainDefinition> = {
     descriptionAr: "الرياضة البدنية والفنون والموسيقى، بتصنيفات فرعية.",
     descriptionEn: "Physical sports, arts and music, with sub-categories.",
     reviewer: "sportsReviewer",
+  },
+  talent: {
+    id: "talent",
+    ar: "الموهبة",
+    en: "Talent",
+    descriptionAr: "مسابقات موهبة والأولمبيادات ونسمو وبرامج التدريب الصيفي والإثراء البحثي لموهبة وبرامج التمييز للأنجال.",
+    descriptionEn: "Mawhiba competitions, olympiads, Nasmo, Mawhiba summer training, research enrichment and Anjal distinction programmes.",
+    reviewer: "talentReviewer",
+  },
+  studentGuidance: {
+    id: "studentGuidance",
+    ar: "الإرشاد الطلابي",
+    en: "Student guidance",
+    descriptionAr: "برنامج تميز وبرامج التطوع والقبول المبكر بالجامعات.",
+    descriptionEn: "The Tamayuz programme, volunteering programmes and early university admission.",
+    reviewer: "studentGuidanceReviewer",
   },
 };
 
@@ -159,8 +184,11 @@ export const REVIEWER_ROLE_LABELS: Record<DomainReviewerRole, { ar: string; en: 
   sportsReviewer: { ar: "مشرف الإنجازات الرياضية", en: "Sports achievements reviewer" },
   culturalArabicReviewer: { ar: "مشرف الثقافة واللغة العربية", en: "Cultural & Arabic reviewer" },
   englishReviewer: { ar: "مشرف اللغة الإنجليزية", en: "English language reviewer" },
-  scienceReviewer: { ar: "مشرف الإنجازات العلمية", en: "Scientific achievements reviewer" },
+  scienceReviewer: { ar: "مشرف العلوم", en: "Science reviewer" },
   technicalReviewer: { ar: "مشرف المجال التقني", en: "Technical reviewer" },
+  mathReviewer: { ar: "مشرف الرياضيات", en: "Mathematics reviewer" },
+  talentReviewer: { ar: "مشرف الموهبة", en: "Talent reviewer" },
+  studentGuidanceReviewer: { ar: "مشرف الإرشاد الطلابي", en: "Student guidance reviewer" },
 };
 
 export const isDomainReviewerRole = (role: unknown): role is DomainReviewerRole =>
@@ -258,6 +286,7 @@ const RULES: readonly Rule[] = [
 const norm = (v: unknown): string => String(v ?? "").trim().toLowerCase().replace(/\s+/g, "_");
 
 export type ReviewDomainDocLike = {
+  achievementCategory?: unknown;
   reviewDomain?: unknown;
   reviewSubcategory?: unknown;
   inferredField?: unknown;
@@ -277,7 +306,46 @@ const ruleMatches = (rule: Evidence, doc: ReviewDomainDocLike): boolean => {
   return false;
 };
 
+/* ------------------------------------------------------- approved owner decisions */
+
+/**
+ * Explicit, owner-approved decisions. They are evaluated BEFORE the legacy evidence rules above.
+ * If two of them point at different domains the row is a real conflict: it is NOT resolved by order,
+ * it stays unclassified (admin only) until a human decides.
+ */
+type DecisionRule = { id: string; domain: ReviewDomain; test: (d: ReviewDomainDocLike) => boolean; mongo: () => Filter };
+
+/** Award names that exist in the application's code list ("برنامج تميز"); never the Anjal distinction programmes. */
+const EXCELLENCE_AWARD_CODES: readonly string[] = EXCELLENCE_PROGRAM_OPTIONS.map((o) => o.value as string).filter((v) => v !== "other");
+
+export const DECISION_RULES: readonly DecisionRule[] = [
+  { id: "A1", domain: "talent", test: (d) => norm(d.achievementType) === "olympiad", mongo: () => ({ achievementType: "olympiad" }) },
+  { id: "A2", domain: "talent", test: (d) => norm(d.achievementType) === "gifted_discovery", mongo: () => ({ achievementType: "gifted_discovery" }) },
+  { id: "A3", domain: "talent", test: (d) => norm(d.achievementType) === "mawhiba_annual", mongo: () => ({ achievementType: "mawhiba_annual" }) },
+  { id: "A4", domain: "math", test: (d) => norm(d.achievementType) === "qudrat", mongo: () => ({ achievementType: "qudrat" }) },
+  { id: "A5", domain: "science", test: (d) => norm(d.achievementType) === "sat", mongo: () => ({ achievementType: "sat" }) },
+  { id: "A6", domain: "english", test: (d) => ["ielts", "toefl"].includes(norm(d.achievementType)), mongo: () => ({ achievementType: { $in: ["ielts", "toefl"] } }) },
+  { id: "A7", domain: "studentGuidance", test: (d) => norm(d.achievementCategory) === "early_university_admission", mongo: () => ({ achievementCategory: "early_university_admission" }) },
+  {
+    id: "A8",
+    domain: "studentGuidance",
+    test: (d) => norm(d.achievementType) === "excellence_program" && EXCELLENCE_AWARD_CODES.includes(norm(d.achievementName)),
+    mongo: () => ({ $and: [{ achievementType: "excellence_program" }, { achievementName: { $in: ciExact(EXCELLENCE_AWARD_CODES) } }] }),
+  },
+  { id: "A9", domain: "studentGuidance", test: (d) => norm(d.achievementName) === "social_volunteer_programs", mongo: () => ({ achievementName: { $in: ciExact(["social_volunteer_programs"]) } }) },
+  { id: "PD1", domain: "studentGuidance", test: (d) => norm(d.inferredField) === "social_work_excellence", mongo: () => ({ inferredField: { $in: ciExact(["social_work_excellence"]) } }) },
+];
+
+/** Domains the matching decision rules point at (0 = none apply, 1 = decided, 2+ = conflict). */
+export const explicitDecisionDomains = (doc: ReviewDomainDocLike): { ids: string[]; domains: ReviewDomain[] } => {
+  const hits = DECISION_RULES.filter((r) => r.test(doc));
+  return { ids: hits.map((h) => h.id), domains: [...new Set(hits.map((h) => h.domain))] };
+};
+
 const derive = (doc: ReviewDomainDocLike): { domain: ReviewDomain; subcategory?: ReviewSubcategory } | null => {
+  const explicit = explicitDecisionDomains(doc);
+  if (explicit.domains.length > 1) return null; // real conflict: admin only
+  if (explicit.domains.length === 1) return { domain: explicit.domains[0] };
   for (const r of RULES) if (ruleMatches(r, doc)) return { domain: r.domain, subcategory: r.subcategory };
   return null;
 };
@@ -291,6 +359,9 @@ export type ReviewDomainCertainty = "stored" | "high" | "low" | "none";
  */
 export const resolveReviewDomainCertainty = (doc: ReviewDomainDocLike): ReviewDomainCertainty => {
   if (isReviewDomain(String(doc.reviewDomain ?? "").trim())) return "stored";
+  const explicit = explicitDecisionDomains(doc);
+  if (explicit.domains.length > 1) return "none";
+  if (explicit.domains.length === 1) return explicit.ids.length === 1 && explicit.ids[0] === "PD1" ? "low" : "high";
   for (const r of RULES) {
     if (!ruleMatches(r, doc)) continue;
     const ambiguous =
@@ -298,6 +369,27 @@ export const resolveReviewDomainCertainty = (doc: ReviewDomainDocLike): ReviewDo
     return ambiguous ? "low" : "high";
   }
   return "none";
+};
+
+/**
+ * Server-side enforcement for NEW and EDITED achievements. An owner-approved decision rule beats whatever the
+ * browser chose (an olympiad is always `talent`, even if the student picked "science"). Two decisions that point
+ * at different domains are a conflict: nothing is stored, so the row stays unclassified (admin only) until a
+ * human decides. Without any explicit rule the validated choice of the student is kept.
+ */
+export type EnforcedReviewClassification = {
+  reviewDomain: ReviewDomain | null;
+  reviewSubcategory: ReviewSubcategory | null;
+  source: "explicit" | "conflict" | "chosen";
+};
+export const applyExplicitReviewDomain = (
+  chosen: { reviewDomain?: ReviewDomain; reviewSubcategory?: ReviewSubcategory },
+  facts: ReviewDomainDocLike
+): EnforcedReviewClassification => {
+  const explicit = explicitDecisionDomains(facts);
+  if (explicit.domains.length > 1) return { reviewDomain: null, reviewSubcategory: null, source: "conflict" };
+  if (explicit.domains.length === 1) return { reviewDomain: explicit.domains[0], reviewSubcategory: null, source: "explicit" };
+  return { reviewDomain: chosen.reviewDomain ?? null, reviewSubcategory: chosen.reviewSubcategory ?? null, source: "chosen" };
 };
 
 /** Stored value wins; legacy rows fall back to the derivation. null = unclassified (admin only). */
@@ -356,7 +448,14 @@ const noStoredDomain: Filter = { reviewDomain: { $nin: [...REVIEW_DOMAINS] } };
 
 /** Exactly the achievements `resolveReviewDomain` assigns to `domain`. */
 export const buildDomainMongoFilter = (domain: ReviewDomain): Filter => {
-  const derived = RULES.flatMap((r, i) => (r.domain === domain ? [ruleExclusive(i)] : []));
+  const own = DECISION_RULES.filter((r) => r.domain === domain).map((r) => r.mongo());
+  const others = DECISION_RULES.filter((r) => r.domain !== domain).map((r) => r.mongo());
+  const derived: Filter[] = [];
+  // explicit decision for this domain, and no decision pointing elsewhere (that would be a conflict)
+  if (own.length) derived.push(others.length ? { $and: [orOf(own), { $nor: others }] } : orOf(own));
+  // legacy evidence rules apply only when no explicit decision matched at all
+  const legacy = RULES.flatMap((r, i) => (r.domain === domain ? [ruleExclusive(i)] : []));
+  if (legacy.length) derived.push({ $and: [{ $nor: DECISION_RULES.map((r) => r.mongo()) }, orOf(legacy)] });
   return {
     $or: [{ reviewDomain: domain }, { $and: [noStoredDomain, orOf(derived)] }],
   };
@@ -372,16 +471,32 @@ export const buildReviewerScopeMongoFilter = (role: unknown): Filter => {
 /** Exactly the achievements with this sub-category (stored, or derived for legacy rows). */
 export const buildSubcategoryMongoFilter = (sub: ReviewSubcategory): Filter => {
   const derived = RULES.flatMap((r, i) => (r.subcategory === sub ? [ruleExclusive(i)] : []));
-  const legacy: Filter[] = derived.length ? [{ $and: [noStoredDomain, orOf(derived)] }] : [];
+  const legacy: Filter[] = derived.length
+    ? [{ $and: [noStoredDomain, { $nor: DECISION_RULES.map((r) => r.mongo()) }, orOf(derived)] }]
+    : [];
   return {
     $or: [{ reviewDomain: SUBCATEGORY_PARENT_DOMAIN, reviewSubcategory: sub }, ...legacy],
   };
 };
 
 /** Achievements nobody is assigned to by rule or by stored value (admin only). */
-export const buildUnclassifiedMongoFilter = (): Filter => ({
-  $and: [noStoredDomain, { $nor: RULES.map(evidenceToMongo) }],
-});
+export const buildUnclassifiedMongoFilter = (): Filter => {
+  // Real conflicts: two explicit decisions pointing at different domains.
+  const doms = [...new Set(DECISION_RULES.map((r) => r.domain))];
+  const conflicts: Filter[] = [];
+  for (let i = 0; i < doms.length; i++)
+    for (let j = i + 1; j < doms.length; j++)
+      conflicts.push({
+        $and: [
+          orOf(DECISION_RULES.filter((r) => r.domain === doms[i]).map((r) => r.mongo())),
+          orOf(DECISION_RULES.filter((r) => r.domain === doms[j]).map((r) => r.mongo())),
+        ],
+      });
+  const nothingMatches: Filter = {
+    $and: [{ $nor: DECISION_RULES.map((r) => r.mongo()) }, { $nor: RULES.map(evidenceToMongo) }],
+  };
+  return { $and: [noStoredDomain, { $or: [...conflicts, nothingMatches] }] };
+};
 
 /**
  * Achievements only the admin is responsible for: the unclassified ones (every one of the seven

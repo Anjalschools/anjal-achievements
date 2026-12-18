@@ -10,12 +10,15 @@ const ids = {
   art: mk(12), // stored sportsArts / visual_arts
   music: mk(13), // stored sportsArts / music_instrument
   math: mk(14), // stored
-  science: mk(15), // legacy olympiad physics
+  science: mk(15), // legacy physics (not an olympiad: an olympiad is talent now)
   english: mk(16), // legacy ielts
   arabic: mk(17), // stored
   cultural: mk(18), // stored
   technical: mk(19), // stored
-  techLegacy: mk(20), // legacy robotics olympiad
+  techLegacy: mk(20), // legacy robotics competition
+  talent: mk(22), // olympiad → talent by owner decision, whatever its subject
+  guidance: mk(23), // volunteering field → student guidance (PD1)
+  conflict: mk(24), // olympiad + early university admission: two decisions disagree → unclassified
   unclassified: mk(21),
 };
 const base = { status: "pending_review" };
@@ -24,12 +27,15 @@ const store: Record<string, Doc> = {
   [ids.art]: { _id: ids.art, ...base, reviewDomain: "sportsArts", reviewSubcategory: "visual_arts", createdAt: new Date("2025-03-05") },
   [ids.music]: { _id: ids.music, ...base, reviewDomain: "sportsArts", reviewSubcategory: "music_instrument", createdAt: new Date("2025-03-09") },
   [ids.math]: { _id: ids.math, ...base, reviewDomain: "math", createdAt: new Date("2025-04-01") },
-  [ids.science]: { _id: ids.science, ...base, achievementType: "olympiad", olympiadField: "physics", createdAt: new Date("2025-04-05") },
+  [ids.science]: { _id: ids.science, ...base, achievementType: "competition", inferredField: "physics", createdAt: new Date("2025-04-05") },
   [ids.english]: { _id: ids.english, ...base, achievementType: "ielts", createdAt: new Date("2025-05-01") },
   [ids.arabic]: { _id: ids.arabic, ...base, reviewDomain: "arabic", createdAt: new Date("2025-06-01") },
   [ids.cultural]: { _id: ids.cultural, ...base, reviewDomain: "cultural", createdAt: new Date("2025-06-05") },
   [ids.technical]: { _id: ids.technical, ...base, reviewDomain: "technical", createdAt: new Date("2025-08-01") },
-  [ids.techLegacy]: { _id: ids.techLegacy, ...base, achievementType: "olympiad", inferredField: "robotics", createdAt: new Date("2025-08-05") },
+  [ids.techLegacy]: { _id: ids.techLegacy, ...base, achievementType: "competition", inferredField: "robotics", createdAt: new Date("2025-08-05") },
+  [ids.talent]: { _id: ids.talent, ...base, achievementType: "olympiad", inferredField: "robotics", createdAt: new Date("2025-09-01") },
+  [ids.guidance]: { _id: ids.guidance, ...base, achievementType: "program", inferredField: "social_work_excellence", createdAt: new Date("2025-09-05") },
+  [ids.conflict]: { _id: ids.conflict, ...base, achievementType: "olympiad", achievementCategory: "early_university_admission", createdAt: new Date("2025-09-09") },
   [ids.unclassified]: { _id: ids.unclassified, ...base, achievementType: "other", createdAt: new Date("2025-07-01") },
 };
 const ALL_IDS = Object.values(ids);
@@ -142,7 +148,10 @@ beforeEach(() => {
 
 const ownedBy: Record<string, string[]> = {
   sportsReviewer: [ids.sportsPhys, ids.art, ids.music],
-  scienceReviewer: [ids.science, ids.math],
+  scienceReviewer: [ids.science],
+  mathReviewer: [ids.math],
+  talentReviewer: [ids.talent],
+  studentGuidanceReviewer: [ids.guidance],
   culturalArabicReviewer: [ids.arabic, ids.cultural],
   englishReviewer: [ids.english],
   technicalReviewer: [ids.technical, ids.techLegacy],
@@ -163,7 +172,7 @@ describe("review API: each supervisor is confined to their domains (server-side)
     }
   });
 
-  it("concrete cases: sports→math refused; sports→arts/music allowed; science→math allowed; culture→arabic/cultural allowed", async () => {
+  it("concrete cases: sports→math refused; sports→arts/music allowed; science↔math isolated both ways; talent↔guidance isolated both ways; culture→arabic/cultural allowed", async () => {
     const { GET } = await import("@/app/api/admin/achievements/[id]/detail/route");
     const status = async (role: string, id: string) => {
       currentUser = user(role);
@@ -172,7 +181,16 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect(await status("sportsReviewer", ids.math)).toBe(403);
     expect(await status("sportsReviewer", ids.art)).toBe(200);
     expect(await status("sportsReviewer", ids.music)).toBe(200);
-    expect(await status("scienceReviewer", ids.math)).toBe(200);
+    expect(await status("scienceReviewer", ids.science)).toBe(200);
+    expect(await status("scienceReviewer", ids.math)).toBe(403);
+    expect(await status("mathReviewer", ids.math)).toBe(200);
+    expect(await status("mathReviewer", ids.science)).toBe(403);
+    expect(await status("talentReviewer", ids.talent)).toBe(200);
+    expect(await status("talentReviewer", ids.guidance)).toBe(403);
+    expect(await status("studentGuidanceReviewer", ids.guidance)).toBe(200);
+    expect(await status("studentGuidanceReviewer", ids.talent)).toBe(403);
+    expect(await status("talentReviewer", ids.conflict)).toBe(403);
+    expect(await status("studentGuidanceReviewer", ids.conflict)).toBe(403);
     expect(await status("scienceReviewer", ids.art)).toBe(403);
     expect(await status("culturalArabicReviewer", ids.arabic)).toBe(200);
     expect(await status("culturalArabicReviewer", ids.cultural)).toBe(200);
@@ -187,7 +205,9 @@ describe("review API: each supervisor is confined to their domains (server-side)
     for (const role of Object.keys(ownedBy)) {
       currentUser = user(role);
       const forbidden =
-        role === "technicalReviewer" ? [ids.unclassified] : [ids.technical, ids.techLegacy, ids.unclassified];
+        role === "technicalReviewer"
+          ? [ids.unclassified, ids.conflict]
+          : [ids.technical, ids.techLegacy, ids.unclassified, ids.conflict];
       for (const id of forbidden) {
         expect((await GET(req("/x"), idParams(id))).status).toBe(403);
         expect((await approve.PATCH(req("/x", {}, "PATCH"), idParams(id))).status).toBe(403);
@@ -197,7 +217,7 @@ describe("review API: each supervisor is confined to their domains (server-side)
     }
     expect(savedDocs).toHaveLength(0);
     currentUser = user("admin");
-    for (const id of [ids.technical, ids.techLegacy, ids.unclassified]) {
+    for (const id of [ids.technical, ids.techLegacy, ids.unclassified, ids.conflict]) {
       expect((await GET(req("/x"), idParams(id))).status).toBe(200);
     }
   });
@@ -348,12 +368,13 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect(rows.every((r) => r.achievementDomain === "technical" && r.reviewerRole === "technicalReviewer")).toBe(true);
   });
 
-  it("technical supervisor cannot see global statistics or the audit trail, and the other four keep exactly their scope", async () => {
+  it("technical supervisor cannot see global statistics or the audit trail, and the others keep exactly their scope", async () => {
     currentUser = user("technicalReviewer");
     const stats = await import("@/app/api/admin/achievements/review-stats/route");
     expect((await stats.GET(req("/api/admin/achievements/review-stats"))).status).toBe(403);
     expect(ownedBy.sportsReviewer).toEqual([ids.sportsPhys, ids.art, ids.music]);
-    expect(ownedBy.scienceReviewer).toEqual([ids.science, ids.math]);
+    expect(ownedBy.scienceReviewer).toEqual([ids.science]);
+    expect(ownedBy.mathReviewer).toEqual([ids.math]);
     expect(ownedBy.culturalArabicReviewer).toEqual([ids.arabic, ids.cultural]);
     expect(ownedBy.englishReviewer).toEqual([ids.english]);
   });
@@ -379,7 +400,7 @@ describe("review list: scope and filters run in the database query", () => {
     expect(spoof2.body.total).toBe(0);
   });
 
-  it("admin sees all seven domains and unclassified", async () => {
+  it("admin sees all nine domains and unclassified (including a real conflict)", async () => {
     const all = await list("admin");
     expect(all.body.total).toBe(ALL_IDS.length);
     expect((await list("admin", "?domain=all")).body.total).toBe(ALL_IDS.length);
@@ -390,6 +411,17 @@ describe("review list: scope and filters run in the database query", () => {
     expect(idsOf((await list("admin", "?domain=arabic")).body)).toEqual([ids.arabic]);
     expect(idsOf((await list("admin", "?domain=cultural")).body)).toEqual([ids.cultural]);
     expect(idsOf((await list("admin", "?domain=english")).body)).toEqual([ids.english]);
+    expect(idsOf((await list("admin", "?domain=talent")).body)).toEqual([ids.talent]);
+    expect(idsOf((await list("admin", "?domain=studentGuidance")).body)).toEqual([ids.guidance]);
+    expect(idsOf((await list("admin", "?domain=unclassified")).body)).toEqual(sorted(ids.unclassified, ids.conflict));
+  });
+
+  it("the 'unclassified' filter is refused for every supervisor (400) and a supervisor never sees unclassified rows", async () => {
+    for (const role of Object.keys(ownedBy)) {
+      expect((await list(role, "?domain=unclassified")).res.status, role).toBe(400);
+      expect(idsOf((await list(role)).body)).not.toContain(ids.unclassified);
+      expect(idsOf((await list(role)).body)).not.toContain(ids.conflict);
+    }
   });
 
   it("sub-category filter follows the stored / derived sub-category", async () => {
@@ -409,13 +441,16 @@ describe("review list: scope and filters run in the database query", () => {
     expect((await list("admin", "?tab=approved&reviewer=englishReviewer")).body.total).toBe(1);
   });
 
-  it("supervisor filter: all five supervisors and the admin", async () => {
+  it("supervisor filter: all eight supervisors and the admin", async () => {
     expect(idsOf((await list("admin", "?reviewer=technicalReviewer")).body)).toEqual(sorted(ids.technical, ids.techLegacy));
     expect(idsOf((await list("admin", "?reviewer=englishReviewer")).body)).toEqual([ids.english]);
-    expect(idsOf((await list("admin", "?reviewer=scienceReviewer")).body)).toEqual(sorted(ids.science, ids.math));
+    expect(idsOf((await list("admin", "?reviewer=scienceReviewer")).body)).toEqual([ids.science]);
+    expect(idsOf((await list("admin", "?reviewer=mathReviewer")).body)).toEqual([ids.math]);
+    expect(idsOf((await list("admin", "?reviewer=talentReviewer")).body)).toEqual([ids.talent]);
+    expect(idsOf((await list("admin", "?reviewer=studentGuidanceReviewer")).body)).toEqual([ids.guidance]);
     expect(idsOf((await list("admin", "?reviewer=sportsReviewer")).body)).toEqual(sorted(ids.sportsPhys, ids.art, ids.music));
     expect(idsOf((await list("admin", "?reviewer=culturalArabicReviewer")).body)).toEqual(sorted(ids.arabic, ids.cultural));
-    expect(idsOf((await list("admin", "?reviewer=admin")).body)).toEqual([ids.unclassified]);
+    expect(idsOf((await list("admin", "?reviewer=admin")).body)).toEqual(sorted(ids.unclassified, ids.conflict));
   });
 
   it("paginates in the query and reports the full total", async () => {
@@ -455,11 +490,13 @@ describe("admin statistics", () => {
     const { rows } = await res.json();
     const byDomain = Object.fromEntries(rows.map((r: { domain: string }) => [r.domain, r]));
     expect(Object.keys(byDomain).sort()).toEqual(
-      ["arabic", "cultural", "english", "math", "science", "sportsArts", "technical", "unclassified"].sort()
+      ["arabic", "cultural", "english", "math", "science", "sportsArts", "studentGuidance", "talent", "technical", "unclassified"].sort()
     );
     expect(byDomain.sportsArts.pending).toBe(3);
     expect(byDomain.technical.pending).toBe(2);
-    expect(byDomain.unclassified.pending).toBe(1);
+    expect(byDomain.unclassified.pending).toBe(2); // incl. the real conflict
+    expect(byDomain.talent.pending).toBe(1);
+    expect(byDomain.studentGuidance.pending).toBe(1);
     expect(byDomain.math.notReviewedYet).toBe(1);
     const ranged = await GET(req("/api/admin/achievements/review-stats?dateFrom=2026-01-01"));
     expect((await ranged.json()).rows.every((r: { total: number }) => r.total === 0)).toBe(true);
@@ -475,6 +512,10 @@ describe("review-stats is admin only (trusted DB role)", () => {
     culturalArabicReviewer: 403,
     englishReviewer: 403,
     scienceReviewer: 403,
+    mathReviewer: 403,
+    talentReviewer: 403,
+    studentGuidanceReviewer: 403,
+    technicalReviewer: 403,
     teacher: 403,
     judge: 403,
     schoolAdmin: 403,
@@ -516,5 +557,53 @@ describe("existing roles are unchanged", () => {
     currentUser = user("admin");
     const decisions = await import("@/app/api/admin/achievements/review-decisions/route");
     expect((await decisions.GET(req("/x"))).status).toBe(200);
+  });
+});
+
+describe("supervisor statistics (own scope only)", () => {
+  const GETmine = async (role: string | null, qs = "") => {
+    currentUser = role ? user(role) : null;
+    const { GET } = await import("@/app/api/admin/achievements/review-stats/mine/route");
+    return GET(req(`/api/admin/achievements/review-stats/mine${qs}`));
+  };
+  it("anonymous → 401; admin and non-supervisors → 403 (admins use the full statistics)", async () => {
+    expect((await GETmine(null)).status).toBe(401);
+    for (const r of ["admin", "supervisor", "teacher", "student"]) expect((await GETmine(r)).status, r).toBe(403);
+  });
+  it("each supervisor's numbers equal what their own list shows; science and math are independent", async () => {
+    const expected: Record<string, number> = {
+      sportsReviewer: 3, scienceReviewer: 1, mathReviewer: 1, culturalArabicReviewer: 2,
+      englishReviewer: 1, technicalReviewer: 2, talentReviewer: 1, studentGuidanceReviewer: 1,
+    };
+    for (const [role, n] of Object.entries(expected)) {
+      const res = await GETmine(role);
+      expect(res.status, role).toBe(200);
+      const body = await res.json();
+      expect(body.total, role).toBe(n);
+      expect(body.pending, role).toBe(n);
+    }
+  });
+  it("a spoofed domain / reviewer / role in the query changes nothing; bad dates → 400", async () => {
+    const res = await GETmine("scienceReviewer", "?domain=math&reviewer=mathReviewer&role=admin");
+    expect((await res.json()).total).toBe(1);
+    expect((await GETmine("scienceReviewer", "?dateFrom=bad")).status).toBe(400);
+    expect((await (await GETmine("mathReviewer", "?dateFrom=2026-01-01")).json()).total).toBe(0);
+  });
+});
+
+describe("server re-checks scope on the loaded document (re-classification between gate and save)", () => {
+  it("a supervisor decision on an achievement that moved out of their scope is refused and writes nothing", async () => {
+    const approve = await import("@/app/api/admin/achievements/[id]/approve/route");
+    // Gate passes (store says science), then the loaded document says it is now a conflict (unclassified).
+    currentUser = user("scienceReviewer");
+    const { findById } = (await import("@/models/Achievement")).default as unknown as { findById: { mockImplementationOnce: (f: (id: string) => unknown) => void } };
+    findById.mockImplementationOnce((id: string) => {
+      const moved = { ...store[id], achievementType: "olympiad", achievementCategory: "early_university_admission", inferredField: undefined };
+      return Promise.resolve(makeDoc(moved as Doc));
+    });
+    const res = await approve.PATCH(req("/x", {}, "PATCH"), idParams(ids.science));
+    expect(res.status).toBe(403);
+    expect(savedDocs).toHaveLength(0);
+    expect(decisionCreate).not.toHaveBeenCalled();
   });
 });

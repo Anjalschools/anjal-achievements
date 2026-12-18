@@ -112,6 +112,30 @@ describe("student POST /api/achievements — review domain", () => {
     currentUser = null;
     expect((await post({ reviewDomain: "math" })).status).toBe(401);
   });
+
+  it("owner decisions are enforced by the server: an olympiad is talent even if the student chose science", async () => {
+    const res = await post({ achievementType: "olympiad", achievementName: "winter", olympiadField: "physics", reviewDomain: "science" });
+    expect(res.status, JSON.stringify(await res.clone().json())).toBeLessThan(300);
+    expect(create.mock.calls[0][0]).toMatchObject({ reviewDomain: "talent" });
+  });
+
+  it("an explicit decision needs no browser choice at all (olympiad without reviewDomain is accepted as talent)", async () => {
+    const res = await post({ achievementType: "olympiad", achievementName: "winter", olympiadField: "physics" });
+    expect(res.status, JSON.stringify(await res.clone().json())).toBeLessThan(300);
+    expect(create.mock.calls[0][0]).toMatchObject({ reviewDomain: "talent" });
+  });
+
+  it("the student's choice is kept when no explicit decision applies (including the new domains)", async () => {
+    const res = await post({ reviewDomain: "studentGuidance" });
+    expect(res.status).toBeLessThan(300);
+    expect(create.mock.calls[0][0]).toMatchObject({ reviewDomain: "studentGuidance" });
+  });
+
+  it("two disagreeing decisions: nothing is stored, the achievement stays unclassified (admin only)", async () => {
+    const res = await post({ achievementType: "olympiad", achievementName: "winter", achievementCategory: "early_university_admission", reviewDomain: "science" });
+    expect(res.status, JSON.stringify(await res.clone().json())).toBeLessThan(300);
+    expect(create.mock.calls[0][0]).not.toHaveProperty("reviewDomain");
+  });
 });
 
 describe("student PUT /api/achievements/[id] — review domain", () => {
