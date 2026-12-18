@@ -4,6 +4,7 @@ import mongoose, { Types } from "mongoose";
 import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { mergeReturnedForRevisionWorkflowState } from "@/lib/achievement-workflow-state";
+import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +13,12 @@ type RouteParams = { params: { id: string } };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
-  let body: { message?: string } = {};
+  let body: { message?: string; expectedStatus?: string } = {};
   try {
-    body = (await request.json()) as { message?: string };
+    body = (await request.json()) as { message?: string; expectedStatus?: string };
   } catch {
     body = {};
   }
@@ -33,6 +34,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!doc) {
       return NextResponse.json({ error: "Achievement not found" }, { status: 404 });
     }
+
+    assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    const previousStatus = String(doc.get("status") || "");
+    doc.increment();
 
     const now = new Date();
     doc.set("pendingReReview", false);
@@ -55,6 +60,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     doc.set("workflowState", mergeReturnedForRevisionWorkflowState(doc.get("workflowState")));
 
     await doc.save();
+    await recordReviewDecision({
+      achievement: doc,
+      user: gate.user,
+      decision: "request_revision",
+      note: message,
+      previousStatus,
+      newStatus: "needs_revision",
+    });
 
     try {
       await createStudentNotification({
@@ -75,6 +88,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       status: doc.status,
     });
   } catch (e: unknown) {
+    if (isVersionConflict(e)) {
+      return NextResponse.json(
+        { error: "Achievement was changed by another reviewer. Reload and review again." },
+        { status: 409 }
+      );
+    }
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH revision]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

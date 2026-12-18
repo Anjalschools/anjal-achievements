@@ -10,6 +10,7 @@ import {
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 import { tryIssueCertificateForAchievementDoc } from "@/lib/certificate-issue";
 import { normalizeAchievementAdminMongooseDoc } from "@/lib/achievement-admin-normalize";
+import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
 import { getScoringConfig } from "@/lib/getScoringConfig";
 
 export const dynamic = "force-dynamic";
@@ -18,14 +19,14 @@ type RouteParams = { params: { id: string } };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   try {
     await connectDB();
-    let body: { reviewNote?: string } = {};
+    let body: { reviewNote?: string; expectedStatus?: string } = {};
     try {
-      body = (await request.json()) as { reviewNote?: string };
+      body = (await request.json()) as { reviewNote?: string; expectedStatus?: string };
     } catch {
       body = {};
     }
@@ -34,6 +35,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!doc) {
       return NextResponse.json({ error: "Achievement not found" }, { status: 404 });
     }
+
+    assertExpectedStatus(doc.get("status"), body.expectedStatus);
+    const previousStatus = String(doc.get("status") || "");
+    // Optimistic concurrency: save() fails with VersionError if another reviewer changed the doc.
+    doc.increment();
 
     const idStr = doc._id?.toString();
     const snap = () => ({
@@ -55,6 +61,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     console.info("[approve:before-save]", snap());
     await doc.save();
+    await recordReviewDecision({
+      achievement: doc,
+      user: gate.user,
+      decision: "approve",
+      note: body.reviewNote,
+      previousStatus,
+      newStatus: String(doc.get("status") || ""),
+    });
 
     try {
       await tryIssueCertificateForAchievementDoc(doc, {
@@ -89,6 +103,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       certificateIssued: doc.certificateIssued === true,
     });
   } catch (e: unknown) {
+    if (isVersionConflict(e)) {
+      return NextResponse.json(
+        { error: "Achievement was changed by another reviewer. Reload and review again." },
+        { status: 409 }
+      );
+    }
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH approve]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

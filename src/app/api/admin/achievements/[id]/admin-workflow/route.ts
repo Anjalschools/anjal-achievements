@@ -3,6 +3,8 @@ import connectDB from "@/lib/mongodb";
 import mongoose from "mongoose";
 import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
+import { assertExpectedStatus, isVersionConflict, recordReviewDecision } from "@/lib/achievement-review-decisions";
+import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import { achievementDisplayTitle, createStudentNotification } from "@/lib/student-notifications";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,7 @@ type Body = {
     | "save_admin_note";
   message?: string;
   adminNote?: string;
+  expectedStatus?: string;
 };
 
 const revokeCertificatesLikePending = (doc: mongoose.Document) => {
@@ -57,7 +60,7 @@ const revokeCertificatesLikePending = (doc: mongoose.Document) => {
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   let body: Body = {};
@@ -75,6 +78,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     action !== "save_admin_note"
   ) {
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+  }
+
+  // Domain reviewers may only reject here (no duplicate marks / admin notes).
+  if (isDomainReviewerRole(gate.user.role) && action !== "reject") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -118,6 +126,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (!message) {
         return NextResponse.json({ error: "message is required" }, { status: 400 });
       }
+      assertExpectedStatus(doc.get("status"), body.expectedStatus);
+      const previousStatus = String(doc.get("status") || "");
+      doc.increment();
       revokeCertificatesLikePending(doc);
       doc.set("status", "rejected");
       doc.set("reviewNote", message.slice(0, 4000));
@@ -139,6 +150,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       doc.set("reviewComments", comments);
 
       await doc.save();
+      await recordReviewDecision({
+        achievement: doc,
+        user: gate.user,
+        decision: "reject",
+        note: message,
+        previousStatus,
+        newStatus: "rejected",
+      });
 
       try {
         await createStudentNotification({
@@ -162,6 +181,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
   } catch (e: unknown) {
+    if (isVersionConflict(e)) {
+      return NextResponse.json(
+        { error: "Achievement was changed by another reviewer. Reload and review again." },
+        { status: 409 }
+      );
+    }
     const msg = e instanceof Error ? e.message : "Server error";
     console.error("[PATCH admin-workflow]", e);
     return NextResponse.json({ error: msg }, { status: 400 });

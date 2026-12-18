@@ -8,6 +8,10 @@ export const ADMIN_MANAGEABLE_ROLES = [
   "alumniAdmin",
   "partnershipSupervisor",
   "trainingInstitution",
+  "sportsReviewer",
+  "culturalArabicReviewer",
+  "englishReviewer",
+  "scienceReviewer",
 ] as const;
 
 export type AdminManageableRole = (typeof ADMIN_MANAGEABLE_ROLES)[number];

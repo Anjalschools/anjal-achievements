@@ -146,6 +146,13 @@ export const buildAchievementFormSubmitPayload = async (
     evidenceRequiredMode: data.evidenceRequiredMode || "provided",
   };
 
+  if (data.reviewDomain && String(data.reviewDomain).trim()) {
+    payload.reviewDomain = String(data.reviewDomain).trim();
+    if (data.reviewSubcategory && String(data.reviewSubcategory).trim()) {
+      payload.reviewSubcategory = String(data.reviewSubcategory).trim();
+    }
+  }
+
   if (data.inferredField && String(data.inferredField).trim()) {
     payload.inferredField = String(data.inferredField).trim();
   }

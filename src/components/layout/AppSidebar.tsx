@@ -1,5 +1,6 @@
 "use client";
 
+import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -74,6 +75,7 @@ const AppSidebar = () => {
   const isStaffNav = isStaffAdminNavRole(navRole);
   const isAlumniAdminOnly = isAlumniPlatformAdminRole(navRole);
   const isPartnershipSupervisorOnly = isPartnershipSupervisorRole(navRole);
+  const isDomainReviewerOnly = isDomainReviewerRole(navRole);
   const isTrainingInstitutionOnly = isTrainingInstitutionRole(navRole);
 
   const can = (key: RoleCapabilityKey) => roleHasCapability(navRole, key);
@@ -606,7 +608,16 @@ const AppSidebar = () => {
     { ...institutionSettingsItem, capability: null },
   ];
 
-  const navItems = isAlumniAdminOnly
+  const domainReviewerNavItems = [
+    reviewItem,
+    notificationsItem,
+    profileItem,
+    settingsItem,
+  ];
+
+  const navItems = isDomainReviewerOnly
+    ? domainReviewerNavItems
+    : isAlumniAdminOnly
     ? alumniAdminNavCandidates
         .filter((row) => row.capability === null || can(row.capability))
         .map(({ capability: _omit, ...rest }) => rest)

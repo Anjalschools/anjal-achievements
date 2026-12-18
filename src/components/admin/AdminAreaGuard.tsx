@@ -9,6 +9,9 @@ import {
   isAlumniPlatformAdminRole,
   isPartnershipSupervisorAllowedAdminPath,
   isPartnershipSupervisorRole,
+  isDomainReviewerPlatformRole,
+  isDomainReviewerAllowedAdminPath,
+  DOMAIN_REVIEWER_HOME,
 } from "@/lib/achievement-reviewer-roles";
 
 const ALUMNI_ADMIN_HOME = "/admin/alumni";
@@ -36,6 +39,10 @@ const AdminAreaGuard = ({ children }: { children: React.ReactNode }) => {
         router.replace(ALUMNI_ADMIN_HOME);
         return;
       }
+    }
+    if (isDomainReviewerPlatformRole(role) && !isDomainReviewerAllowedAdminPath(pathname)) {
+      router.replace(DOMAIN_REVIEWER_HOME);
+      return;
     }
     if (isPartnershipSupervisorRole(role)) {
       const path = pathname.split("?")[0] || "";

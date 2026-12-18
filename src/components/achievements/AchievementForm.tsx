@@ -1,5 +1,15 @@
 "use client";
 
+import {
+  DOMAIN_DEFINITIONS,
+  REVIEW_DOMAINS,
+  REVIEW_SUBCATEGORIES,
+  SUBCATEGORY_LABELS,
+  SUBCATEGORY_PARENT_DOMAIN,
+  isReviewDomain,
+  type ReviewDomain,
+} from "@/lib/achievement-review-domains";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload, X, FileText, Info } from "lucide-react";
 import Image from "next/image";
@@ -189,6 +199,8 @@ const AchievementForm = ({
         (initialData as Record<string, unknown> | undefined)?.domain ||
         ""
     ),
+    reviewDomain: String((initialData as Record<string, unknown> | undefined)?.reviewDomain || ""),
+    reviewSubcategory: String((initialData as Record<string, unknown> | undefined)?.reviewSubcategory || ""),
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -338,6 +350,8 @@ const AchievementForm = ({
           (initialData as Record<string, unknown>).domain ||
           ""
       ),
+      reviewDomain: String((initialData as Record<string, unknown>).reviewDomain || ""),
+      reviewSubcategory: String((initialData as Record<string, unknown>).reviewSubcategory || ""),
     }));
 
     if (typeof initialData.image === "string" && initialData.image.trim()) {
@@ -986,6 +1000,10 @@ const AchievementForm = ({
         : "Achievement type is required";
     }
 
+    if (!isReviewDomain(String(formData.reviewDomain || ""))) {
+      nextErrors.reviewDomain = isArabic ? "اختر مجال الإنجاز" : "Choose the achievement domain";
+    }
+
     if (!localCategory) {
       nextErrors.achievementCategory = isArabic
         ? "تصنيف الإنجاز مطلوب"
@@ -1236,6 +1254,9 @@ const AchievementForm = ({
         String(formData.inferredFieldStudentOverride || "").trim() ||
         inferredField?.field ||
         "",
+      reviewDomain: String(formData.reviewDomain || ""),
+      reviewSubcategory:
+        formData.reviewDomain === "sportsArts" ? String(formData.reviewSubcategory || "") : "",
       evidenceRequiredMode,
       requiresCommitteeReview: evidenceRequiredMode === "skipped",
       nominationText: String(formData.nominationText || "").trim(),
@@ -1670,6 +1691,57 @@ const AchievementForm = ({
                 : "Legacy year-only records default to Jan 1 of that year"}
             </p>
           </div>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-gray-200 bg-white p-3">
+          <label className="mb-2 block text-sm font-semibold text-text">
+            {isArabic ? "مجال الإنجاز (للمراجعة)" : "Achievement domain (for review)"}
+            <span className="text-red-600"> *</span>
+          </label>
+          <select
+            value={String(formData.reviewDomain || "")}
+            onChange={(e) => {
+              handleChange("reviewDomain", e.target.value);
+              if (e.target.value !== SUBCATEGORY_PARENT_DOMAIN) handleChange("reviewSubcategory", "");
+            }}
+            className={`w-full rounded-xl border bg-white px-3 py-2 text-sm ${
+              errors.reviewDomain ? "border-red-300" : "border-gray-300"
+            }`}
+          >
+            <option value="">{isArabic ? "— اختر المجال —" : "— Choose a domain —"}</option>
+            {REVIEW_DOMAINS.map((d) => (
+              <option key={d} value={d}>
+                {isArabic ? DOMAIN_DEFINITIONS[d].ar : DOMAIN_DEFINITIONS[d].en}
+              </option>
+            ))}
+          </select>
+          {isReviewDomain(String(formData.reviewDomain || "")) && (
+            <p className="mt-1 text-xs text-text-light">
+              {isArabic
+                ? DOMAIN_DEFINITIONS[formData.reviewDomain as ReviewDomain].descriptionAr
+                : DOMAIN_DEFINITIONS[formData.reviewDomain as ReviewDomain].descriptionEn}
+            </p>
+          )}
+          {errors.reviewDomain && <p className="mt-1 text-xs text-red-600">{errors.reviewDomain}</p>}
+          {formData.reviewDomain === SUBCATEGORY_PARENT_DOMAIN && (
+            <div className="mt-3">
+              <label className="mb-1 block text-xs font-semibold text-text-light">
+                {isArabic ? "التصنيف الفرعي (اختياري)" : "Sub-category (optional)"}
+              </label>
+              <select
+                value={String(formData.reviewSubcategory || "")}
+                onChange={(e) => handleChange("reviewSubcategory", e.target.value)}
+                className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">{isArabic ? "— بدون —" : "— None —"}</option>
+                {REVIEW_SUBCATEGORIES.map((sc) => (
+                  <option key={sc} value={sc}>
+                    {isArabic ? SUBCATEGORY_LABELS[sc].ar : SUBCATEGORY_LABELS[sc].en}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-3">

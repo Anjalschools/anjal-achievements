@@ -5,6 +5,8 @@ import Achievement from "@/models/Achievement";
 import { requireAchievementReviewerForAchievementId } from "@/lib/review-auth";
 import { resolveWorkflowDisplayStatus } from "@/lib/achievementWorkflow";
 import { buildDuplicateReviewSummaryForAchievement } from "@/lib/achievement-admin-duplicate-review";
+import AchievementReviewDecision from "@/models/AchievementReviewDecision";
+import { isDomainReviewerRole, resolveResponsibleReviewer, resolveReviewDomain, resolveReviewSubcategory } from "@/lib/achievement-review-domains";
 import { jsonInternalServerError } from "@/lib/api-safe-response";
 import { isAiAssistEnabled, logOpenAiRuntimeDiagnostics } from "@/lib/openai-env";
 import { isAiReviewUiEnabled } from "@/lib/ai-review-ui";
@@ -16,7 +18,7 @@ type RouteParams = { params: { id: string } };
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const id = params.id;
-  const gate = await requireAchievementReviewerForAchievementId(id);
+  const gate = await requireAchievementReviewerForAchievementId(id, { allowDomainReviewer: true });
   if (!gate.ok) return gate.response;
 
   try {
@@ -50,6 +52,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             ? new Date(`${a.achievementYear}-01-01`)
             : null;
 
+    const decisionRows = await AchievementReviewDecision.find({ achievementId: id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select("decision reviewerName reviewerRole reviewerDomains achievementDomain achievementSubcategory note previousStatus newStatus createdAt")
+      .lean();
+    const minimalStudent = isDomainReviewerRole(gate.user.role);
+
     const duplicateReview = await buildDuplicateReviewSummaryForAchievement(id);
 
     return NextResponse.json({
@@ -64,12 +73,28 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         dateIso: safeDate ? safeDate.toISOString().split("T")[0] : "",
       },
       duplicateReview,
+      reviewDomain: resolveReviewDomain(a as Record<string, unknown>),
+      reviewSubcategory: resolveReviewSubcategory(a as Record<string, unknown>),
+      responsibleReviewer: resolveResponsibleReviewer(a as Record<string, unknown>),
+      reviewDecisions: decisionRows.map((d) => ({
+        id: String(d._id),
+        decision: d.decision,
+        reviewerName: d.reviewerName || "",
+        reviewerRole: d.reviewerRole,
+        reviewerDomains: d.reviewerDomains || [],
+        achievementDomain: d.achievementDomain || null,
+        achievementSubcategory: d.achievementSubcategory || null,
+        note: d.note || "",
+        previousStatus: d.previousStatus || "",
+        newStatus: d.newStatus || "",
+        createdAt: d.createdAt,
+      })),
       student: user
         ? {
             fullName: String(user.fullName || user.fullNameAr || ""),
             fullNameAr: user.fullNameAr,
             fullNameEn: user.fullNameEn,
-            email: String(user.email || ""),
+            email: minimalStudent ? "" : String(user.email || ""),
             grade: String(user.grade || ""),
             section:
               user.section === "arabic"
@@ -78,7 +103,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
                   ? "دولي"
                   : String(user.section || ""),
             studentId: String(user.studentId || ""),
-            username: String(user.username || ""),
+            username: minimalStudent ? "" : String(user.username || ""),
           }
         : null,
       meta: {

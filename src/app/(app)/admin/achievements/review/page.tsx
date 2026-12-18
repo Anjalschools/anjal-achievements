@@ -45,6 +45,16 @@ import {
 } from "@/lib/admin-achievement-list-sort";
 import { buildAchievementWorkflowRowClassName } from "@/lib/admin-achievement-row-tone";
 import { toneToBadgeClass } from "@/lib/admin-ai-alert-review-view-model";
+import {
+  DOMAIN_DEFINITIONS,
+  REVIEW_DOMAINS,
+  RESPONSIBLE_LABELS,
+  SUBCATEGORY_LABELS,
+  DOMAIN_REVIEWER_ROLES,
+  subcategoriesForDomain,
+  isReviewDomain,
+  isDomainReviewerRole,
+} from "@/lib/achievement-review-domains";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { AchievementReviewPagination } from "@/components/admin/AchievementReviewPagination";
 
@@ -63,6 +73,12 @@ const AdminAchievementsReviewPageContent = () => {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [mawhiba, setMawhiba] = useState<"all" | "yes" | "no">("all");
   const [listOrder, setListOrder] = useState<"newest" | "oldest">("newest");
+  const [domainFilter, setDomainFilter] = useState("all");
+  const [reviewerFilter, setReviewerFilter] = useState("all");
+  const [subFilter, setSubFilter] = useState("all");
+  const [mineOnly, setMineOnly] = useState(false);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [items, setItems] = useState<Row[]>([]);
@@ -108,7 +124,8 @@ const AdminAchievementsReviewPageContent = () => {
         const role = String(data.role || "");
         setUserRole(role);
         setAllowed(
-          ["admin", "supervisor", "schoolAdmin", "teacher", "judge"].includes(role)
+          ["admin", "supervisor", "schoolAdmin", "teacher", "judge"].includes(role) ||
+            isDomainReviewerRole(role)
         );
       } catch {
         setAllowed(false);
@@ -128,6 +145,12 @@ const AdminAchievementsReviewPageContent = () => {
       if (debouncedQ) params.set("q", debouncedQ);
       if (mawhiba !== "all") params.set("mawhiba", mawhiba);
       if (listOrder === "oldest") params.set("order", "oldest");
+      if (domainFilter !== "all") params.set("domain", domainFilter);
+      if (reviewerFilter !== "all") params.set("reviewer", reviewerFilter);
+      if (subFilter !== "all") params.set("subcategory", subFilter);
+      if (mineOnly) params.set("mine", "1");
+      if (dateFrom) params.set("dateFrom", dateFrom);
+      if (dateTo) params.set("dateTo", dateTo);
       const res = await fetch(`/api/admin/achievements?${params}`, { cache: "no-store" });
       if (res.status === 401) {
         router.push("/login");
@@ -161,7 +184,7 @@ const AdminAchievementsReviewPageContent = () => {
     } finally {
       setLoading(false);
     }
-  }, [tab, page, debouncedQ, mawhiba, listOrder, router]);
+  }, [tab, page, debouncedQ, mawhiba, listOrder, domainFilter, reviewerFilter, subFilter, mineOnly, dateFrom, dateTo, router]);
 
   const applyListPatch = useCallback(
     (id: string, patch: Record<string, unknown>) => {
@@ -677,6 +700,34 @@ const AdminAchievementsReviewPageContent = () => {
             </span>
           </td>
         ) : null}
+        <td className={`${tdBg}hidden px-2 py-2 align-top text-xs lg:table-cell`}>
+          {row.reviewDomain ? (isAr ? row.reviewDomain.labelAr : row.reviewDomain.labelEn) : "—"}
+        </td>
+        <td className={`${tdBg}hidden px-2 py-2 align-top text-xs lg:table-cell`}>
+          {row.reviewSubcategory ? (isAr ? row.reviewSubcategory.labelAr : row.reviewSubcategory.labelEn) : "—"}
+        </td>
+        <td className={`${tdBg}hidden px-2 py-2 align-top text-xs xl:table-cell`}>
+          {row.responsibleReviewer ? (isAr ? row.responsibleReviewer.labelAr : row.responsibleReviewer.labelEn) : "—"}
+        </td>
+        <td className={`${tdBg}hidden px-2 py-2 align-top text-xs lg:table-cell`}>
+          {row.lastReview ? (
+            <>
+              <span className="font-semibold">
+                {row.lastReview.decision === "approve"
+                  ? isAr ? "اعتماد" : "Approved"
+                  : row.lastReview.decision === "reject"
+                    ? isAr ? "رفض" : "Rejected"
+                    : isAr ? "طلب تعديل" : "Revision requested"}
+              </span>
+              <p className="text-[10px] text-slate-600">{row.lastReview.reviewerName}</p>
+              <p className="text-[10px] text-slate-500">
+                {new Date(row.lastReview.at).toLocaleString(isAr ? "ar-SA" : "en-GB")}
+              </p>
+            </>
+          ) : (
+            "—"
+          )}
+        </td>
         <td className={`${tdBg}px-2 py-2 align-top`}>{renderActions(row)}</td>
       </>
     );
@@ -837,6 +888,151 @@ const AdminAchievementsReviewPageContent = () => {
           </div>
         </div>
 
+        <div
+          className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-slate-50/80 p-3 text-sm"
+          role="group"
+          aria-label={isAr ? "فلاتر المراجعة" : "Review filters"}
+        >
+          {!isDomainReviewerRole(userRole) ? (
+            <>
+              <label className="flex flex-col gap-1 font-semibold text-text">
+                {isAr ? "المجال" : "Domain"}
+                <select
+                  value={domainFilter}
+                  onChange={(e) => {
+                    setDomainFilter(e.target.value);
+                    // Sub-category options follow the chosen domain; drop a value that no longer applies.
+                    const allowed = subcategoriesForDomain(isReviewDomain(e.target.value) ? e.target.value : "all");
+                    if (!(allowed as readonly string[]).includes(subFilter)) setSubFilter("all");
+                    setPage(1);
+                  }}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"
+                >
+                  <option value="all">{isAr ? "الكل" : "All"}</option>
+                  {REVIEW_DOMAINS.map((d) => (
+                    <option key={d} value={d}>
+                      {isAr ? DOMAIN_DEFINITIONS[d].ar : DOMAIN_DEFINITIONS[d].en}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 font-semibold text-text">
+                {isAr ? "التصنيف الفرعي" : "Sub-category"}
+                <select
+                  value={subFilter}
+                  onChange={(e) => {
+                    setSubFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  disabled={subcategoriesForDomain(isReviewDomain(domainFilter) ? domainFilter : "all").length === 0}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal disabled:opacity-50"
+                >
+                  <option value="all">{isAr ? "الكل" : "All"}</option>
+                  {subcategoriesForDomain(isReviewDomain(domainFilter) ? domainFilter : "all").map((sc) => (
+                    <option key={sc} value={sc}>
+                      {isAr ? SUBCATEGORY_LABELS[sc].ar : SUBCATEGORY_LABELS[sc].en}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 font-semibold text-text">
+                {isAr ? "المشرف" : "Supervisor"}
+                <select
+                  value={reviewerFilter}
+                  onChange={(e) => {
+                    setReviewerFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"
+                >
+                  <option value="all">{isAr ? "الكل" : "All"}</option>
+                  {[...DOMAIN_REVIEWER_ROLES, "admin" as const].map((r) => (
+                    <option key={r} value={r}>
+                      {isAr ? RESPONSIBLE_LABELS[r].ar : RESPONSIBLE_LABELS[r].en}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <label className="flex items-center gap-2 font-semibold text-text">
+              <input
+                type="checkbox"
+                checked={mineOnly}
+                onChange={(e) => {
+                  setMineOnly(e.target.checked);
+                  setPage(1);
+                }}
+              />
+              {isAr ? "ما راجعته سابقًا فقط" : "Only what I reviewed"}
+            </label>
+          )}
+          <label className="flex flex-col gap-1 font-semibold text-text">
+            {isAr ? "الحالة" : "Status"}
+            <select
+              value={["all", "pending", "approved", "rejected", "needs_revision"].includes(tab) ? tab : "all"}
+              onChange={(e) => {
+                setTab(e.target.value as Tab);
+                setPage(1);
+              }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"
+            >
+              <option value="all">{isAr ? "الكل" : "All"}</option>
+              <option value="pending">{isAr ? "قيد المراجعة" : "Under review"}</option>
+              <option value="approved">{isAr ? "معتمد" : "Approved"}</option>
+              <option value="rejected">{isAr ? "مرفوض" : "Rejected"}</option>
+              <option value="needs_revision">{isAr ? "مطلوب تعديله" : "Needs revision"}</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 font-semibold text-text">
+            {isAr ? "تاريخ التقديم: من" : "Submitted from"}
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"
+            />
+          </label>
+          <label className="flex flex-col gap-1 font-semibold text-text">
+            {isAr ? "إلى" : "to"}
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-normal"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setDomainFilter("all");
+              setReviewerFilter("all");
+              setSubFilter("all");
+              setMineOnly(false);
+              setDateFrom("");
+              setDateTo("");
+              setTab("all");
+              setQ("");
+              setMawhiba("all");
+              setPage(1);
+            }}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-2 font-semibold text-text hover:bg-gray-50"
+          >
+            {isAr ? "إعادة تعيين" : "Reset"}
+          </button>
+          <p className="ms-auto font-semibold text-text" aria-live="polite">
+            {isAr ? `عدد النتائج: ${total}` : `Results: ${total}`}
+          </p>
+        </div>
+
         {error ? (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
             {error}
@@ -914,7 +1110,7 @@ const AdminAchievementsReviewPageContent = () => {
             ) : null}
             <div className="hidden md:block overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
               <table
-                className={`w-full text-sm ${tab === "all" ? "min-w-[1320px]" : "min-w-[1100px]"}`}
+                className={`w-full text-sm ${tab === "all" ? "min-w-[1600px]" : "min-w-[1400px]"}`}
               >
                 <thead className="border-b border-gray-200 bg-gray-50/90">
                   <tr>
@@ -975,6 +1171,18 @@ const AdminAchievementsReviewPageContent = () => {
                         {isAr ? "قرار الذكاء الاصطناعي" : "AI attachment verdict"}
                       </th>
                     ) : null}
+                    <th className="hidden px-2 py-2 text-start font-semibold text-text lg:table-cell">
+                      {isAr ? "المجال" : "Domain"}
+                    </th>
+                    <th className="hidden px-2 py-2 text-start font-semibold text-text lg:table-cell">
+                      {isAr ? "التصنيف الفرعي" : "Sub-category"}
+                    </th>
+                    <th className="hidden px-2 py-2 text-start font-semibold text-text xl:table-cell">
+                      {isAr ? "المراجع المسؤول" : "Responsible reviewer"}
+                    </th>
+                    <th className="hidden px-2 py-2 text-start font-semibold text-text lg:table-cell">
+                      {isAr ? "آخر إجراء مراجعة" : "Last review action"}
+                    </th>
                     <th className="px-2 py-2 text-start font-semibold text-text">{isAr ? "إجراءات" : "Actions"}</th>
                   </tr>
                 </thead>

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { getCurrentDbUser } from "@/lib/auth";
+import { isDomainReviewerRole } from "@/lib/achievement-review-domains";
 import { ACHIEVEMENT_REVIEWER_ROLES_LIST } from "@/lib/achievement-reviewer-roles";
 import { achievementVisibleToStaff } from "@/lib/achievement-scope-filter";
 import { requirePermission } from "@/lib/requirePermission";
@@ -18,7 +19,18 @@ export type ReviewerGate =
   | { ok: true; user: ReviewerUser }
   | { ok: false; response: NextResponse };
 
-export async function requireAchievementReviewer(): Promise<ReviewerGate> {
+export type ReviewerGateOptions = {
+  /**
+   * Domain reviewers (sports / cultural-Arabic / English / science) are denied by default.
+   * Only the review routes (list, detail, approve, revision, reject) opt in; those routes apply
+   * the domain filter server-side via `buildAchievementAccessFilter`.
+   */
+  allowDomainReviewer?: boolean;
+};
+
+export async function requireAchievementReviewer(
+  options: ReviewerGateOptions = {}
+): Promise<ReviewerGate> {
   const user = await getCurrentDbUser();
   if (!user) {
     warnSecurityEvent("access_denied", { reason: "no_session", context: "achievement_reviewer" });
@@ -28,6 +40,22 @@ export async function requireAchievementReviewer(): Promise<ReviewerGate> {
     };
   }
   const role = String(user.role || "");
+  if (isDomainReviewerRole(role)) {
+    // First-login rule enforced on the server: a seeded account must change its temporary
+    // password (via the profile/settings API, which is not gated) before reviewing anything.
+    if ((user as { mustChangePassword?: boolean }).mustChangePassword === true) {
+      return {
+        ok: false,
+        response: NextResponse.json({ error: "password_change_required" }, { status: 403 }),
+      };
+    }
+    if (options.allowDomainReviewer === true) return { ok: true, user };
+    warnSecurityEvent("access_denied", { reason: "domain_reviewer_route_not_allowed", role });
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    };
+  }
   const allowedByPermission = await requirePermission(user as any, PERMISSIONS.achievementsReview);
   if (!REVIEWER_ROLES.has(role) && !allowedByPermission) {
     warnSecurityEvent("access_denied", { reason: "forbidden_reviewer", role });
@@ -41,9 +69,10 @@ export async function requireAchievementReviewer(): Promise<ReviewerGate> {
 
 /** Achievement reviewer + organizational scope (same achievement id). */
 export async function requireAchievementReviewerForAchievementId(
-  achievementId: string
+  achievementId: string,
+  options: ReviewerGateOptions = {}
 ): Promise<ReviewerGate> {
-  const gate = await requireAchievementReviewer();
+  const gate = await requireAchievementReviewer(options);
   if (!gate.ok) return gate;
   if (!mongoose.Types.ObjectId.isValid(achievementId)) {
     return {
