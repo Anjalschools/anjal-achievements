@@ -100,7 +100,7 @@ describe("detail route field allow-list", () => {
     });
   }
 
-  it.each(["culturalArabicReviewer", "englishReviewer", "scienceReviewer"])(
+  it.each(["culturalArabicReviewer", "englishReviewer", "scienceReviewer", "technicalReviewer"])(
     "%s (when allowed on the record) gets the same stripped shape",
     async (role) => {
       currentUser = user(role);

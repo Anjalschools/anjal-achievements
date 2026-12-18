@@ -26,7 +26,7 @@ export type ReviewListFilterInput = {
   subcategory?: string | null;
   dateFrom?: string | null;
   dateTo?: string | null;
-  /** "all" | one of the four reviewer roles | "admin" */
+  /** "all" | one of the five reviewer roles | "admin" */
   reviewer?: string | null;
 };
 
@@ -90,7 +90,7 @@ export const buildReviewListFilters = (input: ReviewListFilterInput): ReviewList
 
 /**
  * Supervisor filter: achievements that supervisor is responsible for (their domains; for the
- * admin: technical + unclassified) OR on which an account with that role recorded a decision.
+ * admin: unclassified) OR on which an account with that role recorded a decision.
  */
 export const buildReviewerFilterPart = (
   reviewer: DomainReviewerRole | "admin",

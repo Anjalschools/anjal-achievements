@@ -7,7 +7,7 @@ review record is written, replaced or deleted.
 ## How a row gets its domain
 1. Stored `reviewDomain` (new submissions; validated server-side) wins.
 2. Otherwise the first matching rule of the derivation table below (specific evidence before generic).
-3. No match → *unclassified* → visible to admin only.
+3. No match → *unclassified* → visible to admin only (no supervisor sees it).
 
 ## Mapping table (existing values → seven domains)
 
@@ -37,3 +37,16 @@ Known ambiguous legacy cases that need a human look: general reading (arabic vs 
 - Derived domains can disagree with what a reviewer would choose; the stored value (new submissions) removes the guess, and admins see everything regardless.
 - Unclassified rows are invisible to every supervisor until classified — expect a backlog for admins at launch; check the count first.
 - Students pick the domain on new submissions; a wrong pick routes the item to the wrong supervisor (the admin can see it; there is no reassignment UI in this change).
+
+## Supervisors (five roles)
+| username | role | domains |
+|---|---|---|
+| `supervisor.sports` | sportsReviewer | sportsArts (physical sports + arts + music sub-categories) |
+| `supervisor.science` | scienceReviewer | science, math |
+| `supervisor.culture` | culturalArabicReviewer | cultural, arabic |
+| `supervisor.english` | englishReviewer | english |
+| `supervisor.technical` | technicalReviewer | technical |
+
+The admin sees every domain and is the only one responsible for *unclassified* rows. Accounts are
+created by `scripts/seed-domain-reviewers.ts` with the shared initial password taken only from the
+`SUPERVISOR_INITIAL_PASSWORD` environment variable (never stored in code or docs); first login forces a change.

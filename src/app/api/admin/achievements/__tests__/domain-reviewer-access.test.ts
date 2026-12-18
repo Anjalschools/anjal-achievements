@@ -145,6 +145,7 @@ const ownedBy: Record<string, string[]> = {
   scienceReviewer: [ids.science, ids.math],
   culturalArabicReviewer: [ids.arabic, ids.cultural],
   englishReviewer: [ids.english],
+  technicalReviewer: [ids.technical, ids.techLegacy],
 };
 
 describe("review API: each supervisor is confined to their domains (server-side)", () => {
@@ -178,14 +179,16 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect(await status("englishReviewer", ids.arabic)).toBe(403);
   });
 
-  it("technical and unclassified: every reviewer is refused on detail and every decision; admin is not", async () => {
+  it("unclassified (every supervisor) and technical (every non-technical supervisor) are refused on detail and every decision; admin is not", async () => {
     const { GET } = await import("@/app/api/admin/achievements/[id]/detail/route");
     const approve = await import("@/app/api/admin/achievements/[id]/approve/route");
     const revision = await import("@/app/api/admin/achievements/[id]/revision/route");
     const workflow = await import("@/app/api/admin/achievements/[id]/admin-workflow/route");
     for (const role of Object.keys(ownedBy)) {
       currentUser = user(role);
-      for (const id of [ids.technical, ids.techLegacy, ids.unclassified]) {
+      const forbidden =
+        role === "technicalReviewer" ? [ids.unclassified] : [ids.technical, ids.techLegacy, ids.unclassified];
+      for (const id of forbidden) {
         expect((await GET(req("/x"), idParams(id))).status).toBe(403);
         expect((await approve.PATCH(req("/x", {}, "PATCH"), idParams(id))).status).toBe(403);
         expect((await revision.PATCH(req("/x", { message: "m" }, "PATCH"), idParams(id))).status).toBe(403);
@@ -278,8 +281,8 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect(rows.map((r) => r.outcome ?? "recorded")).toEqual(["recorded", "not_applied"]);
   });
 
-  it("is denied on every route that has not opted in (edit, create, feature, directory, audit trail, stats)", async () => {
-    currentUser = user("scienceReviewer");
+  it.each(Object.keys(ownedBy))("%s is denied on every route that has not opted in (edit, create, feature, directory, audit trail, orphans, stats)", async (role) => {
+    currentUser = user(role);
     const baseRoute = await import("@/app/api/admin/achievements/[id]/route");
     const feature = await import("@/app/api/admin/achievements/[id]/feature/route");
     const manual = await import("@/app/api/admin/achievements/manual/route");
@@ -291,6 +294,7 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect((await manual.POST(req("/x", {}, "POST"))).status).toBe(403);
     expect((await directory.GET(req("/x"))).status).toBe(403);
     expect((await decisions.GET(req("/x"))).status).toBe(403);
+    expect((await decisions.GET(req("/api/admin/achievements/review-decisions?orphans=1"))).status).toBe(403);
     expect((await stats.GET(req("/x"))).status).toBe(403);
   });
 
@@ -312,10 +316,46 @@ describe("review API: each supervisor is confined to their domains (server-side)
     expect((await GET(req("/x"), idParams(ids.art))).status).toBe(200);
   });
 
-  it("a supervisor cannot change their own role or reach user management", async () => {
-    currentUser = user("sportsReviewer");
+  it.each(Object.keys(ownedBy))("%s cannot reach user management", async (role) => {
+    currentUser = user(role);
     const users = await import("@/app/api/admin/users/route");
     expect([401, 403]).toContain((await users.GET(req("/api/admin/users"))).status);
+  });
+
+  it("technical supervisor: reviews technical (stored + legacy) end to end, nothing else", async () => {
+    currentUser = user("technicalReviewer");
+    const { GET } = await import("@/app/api/admin/achievements/[id]/detail/route");
+    const approve = await import("@/app/api/admin/achievements/[id]/approve/route");
+    const revision = await import("@/app/api/admin/achievements/[id]/revision/route");
+    const workflow = await import("@/app/api/admin/achievements/[id]/admin-workflow/route");
+    for (const id of [ids.technical, ids.techLegacy]) expect((await GET(req("/x"), idParams(id))).status).toBe(200);
+    expect((await approve.PATCH(req("/x", { reviewNote: "ok" }, "PATCH"), idParams(ids.technical))).status).toBe(200);
+    expect((await revision.PATCH(req("/x", { message: "fix" }, "PATCH"), idParams(ids.techLegacy))).status).toBe(200);
+    store[ids.technical].status = "pending_review";
+    expect((await workflow.PATCH(req("/x", { action: "reject", message: "no" }, "PATCH"), idParams(ids.technical))).status).toBe(200);
+    // other admin-workflow actions stay admin-only
+    for (const action of ["mark_duplicate", "unmark_duplicate", "save_admin_note"]) {
+      expect((await workflow.PATCH(req("/x", { action }, "PATCH"), idParams(ids.technical))).status).toBe(403);
+    }
+    const others = ALL_IDS.filter((id) => ![ids.technical, ids.techLegacy].includes(id));
+    for (const id of others) {
+      expect((await GET(req("/x"), idParams(id))).status, id).toBe(403);
+      expect((await approve.PATCH(req("/x", {}, "PATCH"), idParams(id))).status).toBe(403);
+      expect((await revision.PATCH(req("/x", { message: "m" }, "PATCH"), idParams(id))).status).toBe(403);
+      expect((await workflow.PATCH(req("/x", { action: "reject", message: "m" }, "PATCH"), idParams(id))).status).toBe(403);
+    }
+    const rows = decisionCreate.mock.calls.map((c) => (c[0] as { achievementDomain?: string; reviewerRole?: string }));
+    expect(rows.every((r) => r.achievementDomain === "technical" && r.reviewerRole === "technicalReviewer")).toBe(true);
+  });
+
+  it("technical supervisor cannot see global statistics or the audit trail, and the other four keep exactly their scope", async () => {
+    currentUser = user("technicalReviewer");
+    const stats = await import("@/app/api/admin/achievements/review-stats/route");
+    expect((await stats.GET(req("/api/admin/achievements/review-stats"))).status).toBe(403);
+    expect(ownedBy.sportsReviewer).toEqual([ids.sportsPhys, ids.art, ids.music]);
+    expect(ownedBy.scienceReviewer).toEqual([ids.science, ids.math]);
+    expect(ownedBy.culturalArabicReviewer).toEqual([ids.arabic, ids.cultural]);
+    expect(ownedBy.englishReviewer).toEqual([ids.english]);
   });
 });
 
@@ -333,7 +373,7 @@ describe("review list: scope and filters run in the database query", () => {
     const own = await list(role);
     expect(idsOf(own.body)).toEqual(sorted(...ownedBy[role]));
     const other = Object.keys(ownedBy).find((r) => r !== role)!;
-    const spoof = await list(role, `?reviewer=${other}&domain=technical`);
+    const spoof = await list(role, `?reviewer=${other}&domain=${role === "technicalReviewer" ? "math" : "technical"}`);
     expect(spoof.body.total).toBe(0);
     const spoof2 = await list(role, `?domain=${role === "sportsReviewer" ? "math" : "sportsArts"}`);
     expect(spoof2.body.total).toBe(0);
@@ -369,12 +409,13 @@ describe("review list: scope and filters run in the database query", () => {
     expect((await list("admin", "?tab=approved&reviewer=englishReviewer")).body.total).toBe(1);
   });
 
-  it("supervisor filter: the four reviewers and the admin", async () => {
+  it("supervisor filter: all five supervisors and the admin", async () => {
+    expect(idsOf((await list("admin", "?reviewer=technicalReviewer")).body)).toEqual(sorted(ids.technical, ids.techLegacy));
     expect(idsOf((await list("admin", "?reviewer=englishReviewer")).body)).toEqual([ids.english]);
     expect(idsOf((await list("admin", "?reviewer=scienceReviewer")).body)).toEqual(sorted(ids.science, ids.math));
     expect(idsOf((await list("admin", "?reviewer=sportsReviewer")).body)).toEqual(sorted(ids.sportsPhys, ids.art, ids.music));
     expect(idsOf((await list("admin", "?reviewer=culturalArabicReviewer")).body)).toEqual(sorted(ids.arabic, ids.cultural));
-    expect(idsOf((await list("admin", "?reviewer=admin")).body)).toEqual(sorted(ids.technical, ids.techLegacy, ids.unclassified));
+    expect(idsOf((await list("admin", "?reviewer=admin")).body)).toEqual([ids.unclassified]);
   });
 
   it("paginates in the query and reports the full total", async () => {
@@ -391,7 +432,9 @@ describe("review list: scope and filters run in the database query", () => {
     expect(art.responsibleReviewer.role).toBe("sportsReviewer");
     expect(art.lastReview).toBeNull();
     const tech = (await list("admin", "?domain=technical")).body.items[0];
-    expect(tech.responsibleReviewer.role).toBe("admin");
+    expect(tech.responsibleReviewer.role).toBe("technicalReviewer");
+    const unc = (await list("admin", "?reviewer=admin")).body.items[0];
+    expect(unc.responsibleReviewer.role).toBe("admin");
     const dr = await list("sportsReviewer");
     expect(dr.body.items[0].student.email).toBe("");
   });

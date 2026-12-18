@@ -15,7 +15,8 @@ export type AppRole =
   | "sportsReviewer"
   | "culturalArabicReviewer"
   | "englishReviewer"
-  | "scienceReviewer";
+  | "scienceReviewer"
+  | "technicalReviewer";
 
 /** Fine-grained capabilities for APIs + UI. */
 export type RoleCapabilityKey =
@@ -310,6 +311,12 @@ export const APP_ROLE_MATRIX: Record<AppRole, RoleDefinition> = {
   scienceReviewer: {
     labelAr: "مشرف الإنجازات العلمية",
     labelEn: "Scientific achievements reviewer",
+    scopeMode: "scoped",
+    capabilities: domainReviewerCaps,
+  },
+  technicalReviewer: {
+    labelAr: "مشرف المجال التقني",
+    labelEn: "Technical reviewer",
     scopeMode: "scoped",
     capabilities: domainReviewerCaps,
   },

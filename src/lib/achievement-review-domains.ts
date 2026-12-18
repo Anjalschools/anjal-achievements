@@ -2,7 +2,7 @@
  * SINGLE SOURCE OF TRUTH for achievement review domains.
  *
  * Seven main domains (stable internal ids), nine sub-categories (all under `sportsArts`), and the
- * four reviewer roles. Everything else — add/edit form, admin + reviewer screens, API routes,
+ * five reviewer roles. Everything else — add/edit form, admin + reviewer screens, API routes,
  * MongoDB scope filters, statistics, audit log — reads from this file. Do not re-implement the
  * distribution anywhere else.
  *
@@ -12,14 +12,14 @@
  *   math        scienceReviewer                      independent of physical sports
  *   arabic      culturalArabicReviewer
  *   science     scienceReviewer
- *   technical   (none) → admin only                  not part of science
+ *   technical   technicalReviewer                    not part of science (admin sees it too)
  *   cultural    culturalArabicReviewer
  *   sportsArts  sportsReviewer                       physical sports + arts + music via sub-categories
  *
  * Each achievement has exactly one main domain and an optional sub-category:
  *  1. the stored `reviewDomain` / `reviewSubcategory` (new submissions, validated server-side), or
  *  2. for legacy rows (no stored value) a derivation from existing fields — never written back.
- * Rows matching nothing are "unclassified": admin only.
+ * Rows matching nothing are "unclassified": admin only (no supervisor ever sees them).
  *
  * Client-safe (no server-only imports).
  */
@@ -40,6 +40,7 @@ export const DOMAIN_REVIEWER_ROLES = [
   "culturalArabicReviewer",
   "englishReviewer",
   "scienceReviewer",
+  "technicalReviewer",
 ] as const;
 export type DomainReviewerRole = (typeof DOMAIN_REVIEWER_ROLES)[number];
 
@@ -92,7 +93,7 @@ export const DOMAIN_DEFINITIONS: Record<ReviewDomain, DomainDefinition> = {
     en: "Technical",
     descriptionAr: "برمجة وتطبيقات، روبوتات، ذكاء اصطناعي، أمن سيبراني، ابتكارات رقمية، أنظمة وحلول تقنية ومشاريع إلكترونية.",
     descriptionEn: "Programming and apps, robotics, AI, cybersecurity, digital innovation, technical systems and electronic projects.",
-    reviewer: "admin",
+    reviewer: "technicalReviewer",
   },
   cultural: {
     id: "cultural",
@@ -159,6 +160,7 @@ export const REVIEWER_ROLE_LABELS: Record<DomainReviewerRole, { ar: string; en: 
   culturalArabicReviewer: { ar: "مشرف الثقافة واللغة العربية", en: "Cultural & Arabic reviewer" },
   englishReviewer: { ar: "مشرف اللغة الإنجليزية", en: "English language reviewer" },
   scienceReviewer: { ar: "مشرف الإنجازات العلمية", en: "Scientific achievements reviewer" },
+  technicalReviewer: { ar: "مشرف المجال التقني", en: "Technical reviewer" },
 };
 
 export const isDomainReviewerRole = (role: unknown): role is DomainReviewerRole =>
@@ -168,7 +170,7 @@ export const isDomainReviewerRole = (role: unknown): role is DomainReviewerRole 
 export const domainsForReviewerRole = (role: unknown): readonly ReviewDomain[] =>
   isDomainReviewerRole(role) ? REVIEW_DOMAINS.filter((d) => DOMAIN_DEFINITIONS[d].reviewer === role) : [];
 
-/** Reviewer responsible for a domain ("admin" for technical). */
+/** Reviewer responsible for a domain ("admin" only for unclassified rows, i.e. no domain). */
 export const reviewerForDomain = (d: ReviewDomain | null): DomainReviewerRole | "admin" =>
   d ? DOMAIN_DEFINITIONS[d].reviewer : "admin";
 
@@ -382,9 +384,7 @@ export const buildUnclassifiedMongoFilter = (): Filter => ({
 });
 
 /**
- * Achievements the admin is responsible for by default: technical + unclassified.
- * (used by the "supervisor = admin" filter).
+ * Achievements only the admin is responsible for: the unclassified ones (every one of the seven
+ * domains now has a supervisor). Used by the "supervisor = admin" filter.
  */
-export const buildAdminResponsibleMongoFilter = (): Filter => ({
-  $or: [buildDomainMongoFilter("technical"), buildUnclassifiedMongoFilter()],
-});
+export const buildAdminResponsibleMongoFilter = (): Filter => buildUnclassifiedMongoFilter();

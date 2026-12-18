@@ -152,12 +152,13 @@ describe("mandatory audit write (audit-first, fail closed)", () => {
 });
 
 describe("supervisor status guard", () => {
-  const SUPERVISORS = ["sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer"];
+  const SUPERVISORS = ["sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer", "technicalReviewer"];
   const domainOf: Record<string, string> = {
     sportsReviewer: "sportsArts",
     culturalArabicReviewer: "cultural",
     englishReviewer: "english",
     scienceReviewer: "science",
+    technicalReviewer: "technical",
   };
 
   for (const role of SUPERVISORS) {

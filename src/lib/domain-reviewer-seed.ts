@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import {
   DOMAIN_REVIEWER_ROLES,
   REVIEWER_ROLE_LABELS,
@@ -15,10 +14,11 @@ export type ReviewerAccountSpec = {
 };
 
 const USERNAME_BY_ROLE: Record<DomainReviewerRole, string> = {
-  sportsReviewer: "reviewer.sports",
-  culturalArabicReviewer: "reviewer.cultural-arabic",
-  englishReviewer: "reviewer.english",
-  scienceReviewer: "reviewer.science",
+  sportsReviewer: "supervisor.sports",
+  scienceReviewer: "supervisor.science",
+  culturalArabicReviewer: "supervisor.culture",
+  englishReviewer: "supervisor.english",
+  technicalReviewer: "supervisor.technical",
 };
 
 /** Reserved 10-digit ids (same convention as the bootstrap admin: 9000000001). */
@@ -27,6 +27,7 @@ const STUDENT_ID_BY_ROLE: Record<DomainReviewerRole, string> = {
   culturalArabicReviewer: "9000000012",
   englishReviewer: "9000000013",
   scienceReviewer: "9000000014",
+  technicalReviewer: "9000000015",
 };
 
 export const buildReviewerAccountSpecs = (): ReviewerAccountSpec[] =>
@@ -42,23 +43,34 @@ export const buildReviewerAccountSpecs = (): ReviewerAccountSpec[] =>
     };
   });
 
-const LOWER = "abcdefghijkmnopqrstuvwxyz";
-const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const DIGITS = "23456789";
-const SYMBOLS = "!@#$%^&*-_=+";
+/** Name of the only place the shared initial password may come from. */
+export const INITIAL_PASSWORD_ENV = "SUPERVISOR_INITIAL_PASSWORD";
 
-/** Cryptographically random temporary password (20 chars, all four classes present). */
-export const generateTemporaryPassword = (length = 20): string => {
-  const all = LOWER + UPPER + DIGITS + SYMBOLS;
-  const pick = (set: string) => set[crypto.randomInt(set.length)];
-  const chars = [pick(LOWER), pick(UPPER), pick(DIGITS), pick(SYMBOLS)];
-  while (chars.length < length) chars.push(pick(all));
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
+export const MIN_INITIAL_PASSWORD_LENGTH = 12;
+
+/**
+ * Validity rule for the initial password: at least 12 characters, with a lowercase letter, an uppercase
+ * letter, a digit and a symbol, and no whitespace. The reason NEVER contains the value itself.
+ */
+export const validateInitialPassword = (value: unknown): { ok: true } | { ok: false; reason: string } => {
+  if (typeof value !== "string" || value.length === 0) return { ok: false, reason: "is not set" };
+  if (value.length < MIN_INITIAL_PASSWORD_LENGTH) {
+    return { ok: false, reason: `must be at least ${MIN_INITIAL_PASSWORD_LENGTH} characters` };
   }
-  return chars.join("");
+  if (/\s/.test(value)) return { ok: false, reason: "must not contain whitespace" };
+  if (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/\d/.test(value) || !/[^A-Za-z0-9]/.test(value)) {
+    return { ok: false, reason: "must contain lowercase, uppercase, a digit and a symbol" };
+  }
+  return { ok: true };
 };
+
+/** Thrown BEFORE any account is read or written. The message never includes the password. */
+export class InitialPasswordError extends Error {
+  constructor(reason: string) {
+    super(`${INITIAL_PASSWORD_ENV} ${reason}; no accounts were provisioned`);
+    this.name = "InitialPasswordError";
+  }
+}
 
 type ExistingUser = {
   _id: unknown;
@@ -82,8 +94,6 @@ export type ReviewerSeedResult = {
   username: string;
   role: DomainReviewerRole;
   outcome: "created" | "exists_ok" | "needs_repair" | "exists_repaired" | "conflict";
-  /** Only set for newly created accounts. Never persisted in plain text. */
-  temporaryPassword?: string;
   detail?: string;
 };
 
@@ -91,10 +101,10 @@ const REVIEWER_ROLE_SET = new Set<string>(DOMAIN_REVIEWER_ROLES);
 
 /**
  * Safety rules (never elevate an account just because one identifier matches):
- *  - nothing found                              → create (random password, mustChangePassword=true)
+ *  - nothing found                              → create (shared initial password hashed, mustChangePassword=true)
  *  - exactly one account matching username AND email AND studentId, role == spec.role, active
  *                                               → exists_ok, nothing touched
- *  - same single account, already one of the four reviewer roles but role/status drifted
+ *  - same single account, already one of the five reviewer roles but role/status drifted
  *                                               → needs_repair (nothing touched) unless `repair` is set
  *  - anything else (any identifier owned by another account, several matches, a non-reviewer role)
  *                                               → conflict, NOTHING changed
@@ -104,9 +114,12 @@ const REVIEWER_ROLE_SET = new Set<string>(DOMAIN_REVIEWER_ROLES);
 export const seedDomainReviewers = async (
   store: ReviewerSeedStore,
   hashPassword: (plain: string) => Promise<string>,
-  options: { generatePassword?: () => string; repair?: boolean } = {}
+  options: { initialPassword?: string; repair?: boolean } = {}
 ): Promise<ReviewerSeedResult[]> => {
-  const gen = options.generatePassword ?? generateTemporaryPassword;
+  // Fail closed and early: no fallback, no generated password, nothing touched.
+  const check = validateInitialPassword(options.initialPassword);
+  if (!check.ok) throw new InitialPasswordError(check.reason);
+  const initialPassword = options.initialPassword as string;
   const results: ReviewerSeedResult[] = [];
 
   for (const spec of buildReviewerAccountSpecs()) {
@@ -114,8 +127,7 @@ export const seedDomainReviewers = async (
     const base = { username: spec.username, role: spec.role };
 
     if (found.length === 0) {
-      const temporaryPassword = gen();
-      const passwordHash = await hashPassword(temporaryPassword);
+      const passwordHash = await hashPassword(initialPassword);
       await store.create({
         fullName: spec.fullName,
         fullNameAr: spec.fullNameAr,
@@ -131,7 +143,7 @@ export const seedDomainReviewers = async (
         preferredLanguage: "ar",
         mustChangePassword: true,
       });
-      results.push({ ...base, outcome: "created", temporaryPassword });
+      results.push({ ...base, outcome: "created" });
       continue;
     }
 

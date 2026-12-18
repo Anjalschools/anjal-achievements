@@ -18,7 +18,7 @@ const STATUS_TABS = ["pending", "needs_revision", "approved", "rejected"] as con
 
 /** Admin statistics: per main domain × status for a submission-date range, plus "not reviewed yet". */
 export async function GET(request: NextRequest) {
-  // All-domains statistics (incl. technical and unclassified) are ADMIN ONLY. The role comes from the
+  // All-domains statistics (all seven domains + unclassified) are ADMIN ONLY — the technical supervisor sees only the technical queue, never these. The role comes from the
   // trusted DB user (getCurrentDbUser inside the gate), never from the request. Domain reviewers are
   // denied by the gate itself (no opt-in); every other role, including the generic `supervisor`, is refused.
   const gate = await requireAchievementReviewer();

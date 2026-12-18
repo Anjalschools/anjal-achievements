@@ -23,12 +23,15 @@ describe("review list filters", () => {
       { domain: "sports" },
       { subcategory: "football" },
       { reviewer: "student" },
-      { reviewer: "technicalReviewer" },
+      { reviewer: "sixthReviewer" },
       { dateFrom: "2025-13-45" },
       { dateFrom: "yesterday" },
       { dateFrom: "2025-05-10", dateTo: "2025-05-01" },
     ]) {
       expect(buildReviewListFilters(bad).ok).toBe(false);
+    }
+    for (const r of ["sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer", "technicalReviewer", "admin"]) {
+      expect(buildReviewListFilters({ reviewer: r }).ok, r).toBe(true);
     }
     for (const k of ["english", "math", "arabic", "science", "technical", "cultural", "sportsArts"]) {
       expect(buildReviewListFilters({ domain: k }).ok).toBe(true);
@@ -65,7 +68,7 @@ describe("review list filters", () => {
     expect(all(parts, { reviewDomain: "math" })).toBe(false);
   });
 
-  it("supervisor filter = responsible domains OR already decided by that role (admin: technical + unclassified)", () => {
+  it("supervisor filter = responsible domains OR already decided by that role (admin: unclassified only)", () => {
     expect(build({ reviewer: "scienceReviewer" }).reviewer).toBe("scienceReviewer");
     expect(build({ reviewer: "admin" }).reviewer).toBe("admin");
     const science = buildReviewerFilterPart("scienceReviewer", ["abc"]);
@@ -74,7 +77,10 @@ describe("review list filters", () => {
     expect(matches(science, { _id: "abc", reviewDomain: "cultural" })).toBe(true);
     expect(matches(science, { _id: "x", reviewDomain: "technical" })).toBe(false);
     const admin = buildReviewerFilterPart("admin", ["abc"]);
-    expect(matches(admin, { _id: "x", reviewDomain: "technical" })).toBe(true);
+    expect(matches(admin, { _id: "x", reviewDomain: "technical" })).toBe(false); // technical has its own supervisor now
+    const tech = buildReviewerFilterPart("technicalReviewer", []);
+    expect(matches(tech, { _id: "x", reviewDomain: "technical" })).toBe(true);
+    expect(matches(tech, { _id: "x", reviewDomain: "science" })).toBe(false);
     expect(matches(admin, { _id: "x" })).toBe(true); // unclassified
     expect(matches(admin, { _id: "abc", reviewDomain: "math" })).toBe(true); // admin decided on it
     expect(matches(admin, { _id: "x", reviewDomain: "math" })).toBe(false);

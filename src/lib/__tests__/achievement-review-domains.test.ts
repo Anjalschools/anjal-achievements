@@ -87,13 +87,13 @@ describe("main domains and sub-categories", () => {
     expect(subcategoriesForDomain("technical")).toHaveLength(0);
   });
 
-  it("every domain has a responsible reviewer role, or admin (technical only); no fifth role", () => {
-    expect(DOMAIN_REVIEWER_ROLES).toHaveLength(4);
-    for (const d of REVIEW_DOMAINS) {
-      const r = DOMAIN_DEFINITIONS[d].reviewer;
-      expect(r === "admin" || isDomainReviewerRole(r)).toBe(true);
-    }
-    expect(REVIEW_DOMAINS.filter((d) => DOMAIN_DEFINITIONS[d].reviewer === "admin")).toEqual(["technical"]);
+  it("every one of the seven domains has a responsible supervisor role; exactly five supervisor roles; no sixth", () => {
+    expect([...DOMAIN_REVIEWER_ROLES].sort()).toEqual(
+      ["culturalArabicReviewer", "englishReviewer", "scienceReviewer", "sportsReviewer", "technicalReviewer"]
+    );
+    for (const d of REVIEW_DOMAINS) expect(isDomainReviewerRole(DOMAIN_DEFINITIONS[d].reviewer)).toBe(true);
+    expect(REVIEW_DOMAINS.filter((d) => DOMAIN_DEFINITIONS[d].reviewer === "technicalReviewer")).toEqual(["technical"]);
+    expect([...domainsForReviewerRole("technicalReviewer")]).toEqual(["technical"]);
   });
 
   it("reviewer ↔ domain distribution", () => {
@@ -135,7 +135,7 @@ describe("classification of achievements", () => {
       const subs = REVIEW_SUBCATEGORIES.filter((s) => matches(buildSubcategoryMongoFilter(s), doc));
       expect(subs, name).toEqual(sub ? [sub] : []);
       expect(matches(buildUnclassifiedMongoFilter(), doc), name).toBe(domain === null);
-      expect(matches(buildAdminResponsibleMongoFilter(), doc), name).toBe(domain === null || domain === "technical");
+      expect(matches(buildAdminResponsibleMongoFilter(), doc), name).toBe(domain === null); // admin-only = unclassified; every domain has a supervisor now
     }
   });
 });
@@ -172,10 +172,17 @@ describe("reviewer scope filters (what each supervisor may see)", () => {
     expect(sees("englishReviewer", english)).toBe(true);
     for (const d of [arabic, cultural, math, sports]) expect(sees("englishReviewer", d)).toBe(false);
   });
-  it("every reviewer is refused technical, and unclassified; non-sports reviewers are refused arts/music", () => {
+  it("technical supervisor sees technical only (stored + legacy) and nothing else", () => {
+    expect(sees("technicalReviewer", technical)).toBe(true);
+    expect(sees("technicalReviewer", legacyTech)).toBe(true);
+    for (const d of [sports, art, music, cultural, arabic, english, math, science, {}, { reviewDomain: "bogus" }]) {
+      expect(sees("technicalReviewer", d)).toBe(false);
+    }
+  });
+  it("only the technical supervisor sees technical; every reviewer is refused unclassified; non-sports are refused arts/music", () => {
     for (const r of DOMAIN_REVIEWER_ROLES) {
-      expect(sees(r, technical)).toBe(false);
-      expect(sees(r, legacyTech)).toBe(false);
+      expect(sees(r, technical)).toBe(r === "technicalReviewer");
+      expect(sees(r, legacyTech)).toBe(r === "technicalReviewer");
       expect(sees(r, {})).toBe(false);
       expect(sees(r, { reviewDomain: "bogus" })).toBe(false);
       if (r !== "sportsReviewer") for (const d of [art, music, sports]) expect(sees(r, d)).toBe(false);

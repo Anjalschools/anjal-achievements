@@ -107,7 +107,7 @@ export interface IUser extends Document {
   grade: string;
   /** Student: enrolled in Mawhiba (gifted) program classes. Omitted/false for legacy accounts. */
   isMawhibaStudent?: boolean;
-  role: "student" | "admin" | "teacher" | "supervisor" | "judge" | "schoolAdmin" | "alumniAdmin" | "partnershipSupervisor" | "trainingInstitution" | "sportsReviewer" | "culturalArabicReviewer" | "englishReviewer" | "scienceReviewer";
+  role: "student" | "admin" | "teacher" | "supervisor" | "judge" | "schoolAdmin" | "alumniAdmin" | "partnershipSupervisor" | "trainingInstitution" | "sportsReviewer" | "culturalArabicReviewer" | "englishReviewer" | "scienceReviewer" | "technicalReviewer";
   status: "active" | "inactive" | "suspended";
   preferredLanguage: "ar" | "en";
   /** Set on successful login (optional for legacy rows). */
@@ -448,7 +448,7 @@ const UserSchema: Schema = new Schema(
     },
     role: {
       type: String,
-      enum: ["student", "admin", "teacher", "supervisor", "judge", "schoolAdmin", "alumniAdmin", "partnershipSupervisor", "trainingInstitution", "sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer"],
+      enum: ["student", "admin", "teacher", "supervisor", "judge", "schoolAdmin", "alumniAdmin", "partnershipSupervisor", "trainingInstitution", "sportsReviewer", "culturalArabicReviewer", "englishReviewer", "scienceReviewer", "technicalReviewer"],
       default: "student",
     },
     status: {
