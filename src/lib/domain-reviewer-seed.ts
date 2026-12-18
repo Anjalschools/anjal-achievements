@@ -1,3 +1,4 @@
+import { MIN_STRONG_PASSWORD_LENGTH, validateStrongPassword } from "@/lib/strong-password-policy";
 import {
   DOMAIN_REVIEWER_ROLES,
   REVIEWER_ROLE_LABELS,
@@ -46,23 +47,13 @@ export const buildReviewerAccountSpecs = (): ReviewerAccountSpec[] =>
 /** Name of the only place the shared initial password may come from. */
 export const INITIAL_PASSWORD_ENV = "SUPERVISOR_INITIAL_PASSWORD";
 
-export const MIN_INITIAL_PASSWORD_LENGTH = 12;
+export const MIN_INITIAL_PASSWORD_LENGTH = MIN_STRONG_PASSWORD_LENGTH;
 
 /**
- * Validity rule for the initial password: at least 12 characters, with a lowercase letter, an uppercase
- * letter, a digit and a symbol, and no whitespace. The reason NEVER contains the value itself.
+ * Validity rule for the initial password: the shared strong policy (at least 12 characters, lowercase,
+ * uppercase, digit, symbol, no whitespace). The reason NEVER contains the value itself.
  */
-export const validateInitialPassword = (value: unknown): { ok: true } | { ok: false; reason: string } => {
-  if (typeof value !== "string" || value.length === 0) return { ok: false, reason: "is not set" };
-  if (value.length < MIN_INITIAL_PASSWORD_LENGTH) {
-    return { ok: false, reason: `must be at least ${MIN_INITIAL_PASSWORD_LENGTH} characters` };
-  }
-  if (/\s/.test(value)) return { ok: false, reason: "must not contain whitespace" };
-  if (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/\d/.test(value) || !/[^A-Za-z0-9]/.test(value)) {
-    return { ok: false, reason: "must contain lowercase, uppercase, a digit and a symbol" };
-  }
-  return { ok: true };
-};
+export const validateInitialPassword = validateStrongPassword;
 
 /** Thrown BEFORE any account is read or written. The message never includes the password. */
 export class InitialPasswordError extends Error {

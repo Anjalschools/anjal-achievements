@@ -10,6 +10,8 @@ import AdminAchievementReviewActions from "@/components/admin/AdminAchievementRe
 import AdminAchievementAdminEditForm from "@/components/admin/AdminAchievementAdminEditForm";
 import AdminAchievementVisibilityCard from "@/components/admin/AdminAchievementVisibilityCard";
 import { AdminAchievementReviewDetailBody } from "@/components/admin/AdminAchievementReviewDetailBody";
+import PasswordChangeRequiredNotice from "@/components/admin/PasswordChangeRequiredNotice";
+import { isPasswordChangeRequired } from "@/lib/password-change-required";
 import { canOpenReviewDetailScreen, getReviewDetailCapabilities } from "@/lib/admin-review-detail-access";
 import { detailApiToListRow } from "@/lib/admin-achievement-detail-to-list-row";
 import { getLocale } from "@/lib/i18n";
@@ -46,6 +48,7 @@ const AdminAchievementReviewDetailScreen = ({
   const [detailPayload, setDetailPayload] = useState<AdminAchievementDetailApi | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [aiAssistEnabled, setAiAssistEnabled] = useState(false);
   const [aiReviewerBusy, setAiReviewerBusy] = useState(false);
@@ -73,6 +76,11 @@ const AdminAchievementReviewDetailScreen = ({
     try {
       const res = await fetch(`/api/admin/achievements/${achievementId}/detail`, { cache: "no-store" });
       const j = (await res.json().catch(() => ({}))) as AdminAchievementDetailApi & { error?: string };
+      if (isPasswordChangeRequired(res.status, j)) {
+        setPasswordChangeRequired(true);
+        setDetailPayload(null);
+        return;
+      }
       if (!res.ok || !j?.achievement) {
         throw new Error(typeof j.error === "string" ? j.error : "detail failed");
       }
@@ -139,6 +147,10 @@ const AdminAchievementReviewDetailScreen = ({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       navigateBack();
@@ -165,6 +177,10 @@ const AdminAchievementReviewDetailScreen = ({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       if (action === "reject") {
@@ -286,6 +302,10 @@ const AdminAchievementReviewDetailScreen = ({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setRevisionOpen(null);
@@ -315,6 +335,10 @@ const AdminAchievementReviewDetailScreen = ({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setDeleteOpen(null);
@@ -333,6 +357,14 @@ const AdminAchievementReviewDetailScreen = ({
         <div className="flex justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
         </div>
+      </PageContainer>
+    );
+  }
+
+  if (passwordChangeRequired) {
+    return (
+      <PageContainer>
+        <PasswordChangeRequiredNotice isAr={isAr} />
       </PageContainer>
     );
   }

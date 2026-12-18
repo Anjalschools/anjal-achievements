@@ -5,6 +5,8 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import AdminAchievementReviewActions from "@/components/admin/AdminAchievementReviewActions";
+import PasswordChangeRequiredNotice from "@/components/admin/PasswordChangeRequiredNotice";
+import { isPasswordChangeRequired } from "@/lib/password-change-required";
 import {
   areAchievementReviewListQueriesEqual,
   buildAchievementDetailHref,
@@ -67,6 +69,7 @@ const AdminAchievementsReviewPageContent = () => {
   const isAr = locale === "ar";
   const loc = isAr ? "ar" : "en";
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [userRole, setUserRole] = useState<string>("");
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
@@ -157,6 +160,8 @@ const AdminAchievementsReviewPageContent = () => {
         return;
       }
       if (res.status === 403) {
+        const forbidden = await res.json().catch(() => ({}));
+        if (isPasswordChangeRequired(res.status, forbidden)) setPasswordChangeRequired(true);
         setAllowed(false);
         return;
       }
@@ -312,6 +317,10 @@ const AdminAchievementsReviewPageContent = () => {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       if (typeof j.id === "string") {
@@ -341,6 +350,10 @@ const AdminAchievementsReviewPageContent = () => {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       applyListPatch(id, j as Record<string, unknown>);
@@ -408,6 +421,10 @@ const AdminAchievementsReviewPageContent = () => {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setRevisionOpen(null);
@@ -437,6 +454,10 @@ const AdminAchievementsReviewPageContent = () => {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isPasswordChangeRequired(res.status, j)) {
+          setPasswordChangeRequired(true);
+          return;
+        }
         throw new Error(typeof j.error === "string" ? j.error : "Failed");
       }
       setDeleteOpen(null);
@@ -480,6 +501,14 @@ const AdminAchievementsReviewPageContent = () => {
         <div className="flex justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
         </div>
+      </PageContainer>
+    );
+  }
+
+  if (!allowed && passwordChangeRequired) {
+    return (
+      <PageContainer>
+        <PasswordChangeRequiredNotice isAr={isAr} />
       </PageContainer>
     );
   }
