@@ -5,6 +5,7 @@ import Achievement from "@/models/Achievement";
 import User from "@/models/User";
 import { requireAchievementReviewer } from "@/lib/review-auth";
 import { buildAchievementAccessFilter, mergeWithAchievementScope } from "@/lib/achievement-scope-filter";
+import { buildGenderFilterPart, buildGenderStudentQuery, parseGenderFilter } from "@/lib/achievement-gender-filter";
 import {
   buildAdminAchievementListFilter,
   type AdminAchievementTab,
@@ -146,6 +147,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: extra.error }, { status: 400 });
     }
     andParts.push(...extra.parts);
+
+    // Gender filter (server side, AND-ed with scope and every other filter; never inferred from names).
+    const genderParsed = parseGenderFilter(searchParams.get("gender"));
+    if (!genderParsed.ok) {
+      return NextResponse.json({ error: genderParsed.error }, { status: 400 });
+    }
+    if (genderParsed.gender) {
+      const genderUsers = await User.find(buildGenderStudentQuery(genderParsed.gender)).select("_id").lean();
+      andParts.push(buildGenderFilterPart(genderParsed.gender, genderUsers.map((u) => u._id)));
+    }
     if (extra.reviewer) {
       const decidedIds = await AchievementReviewDecision.distinct("achievementId", {
         reviewerRole: extra.reviewer,
