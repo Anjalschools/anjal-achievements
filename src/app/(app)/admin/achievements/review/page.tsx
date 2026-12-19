@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import ReviewGenderFilter, { type ReviewGenderValue } from "@/components/admin/ReviewGenderFilter";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -77,6 +78,7 @@ const AdminAchievementsReviewPageContent = () => {
   const [mawhiba, setMawhiba] = useState<"all" | "yes" | "no">("all");
   const [listOrder, setListOrder] = useState<"newest" | "oldest">("newest");
   const [domainFilter, setDomainFilter] = useState("all");
+  const [genderFilter, setGenderFilter] = useState<ReviewGenderValue>("all");
   const [reviewerFilter, setReviewerFilter] = useState("all");
   const [subFilter, setSubFilter] = useState("all");
   const [mineOnly, setMineOnly] = useState(false);
@@ -149,6 +151,7 @@ const AdminAchievementsReviewPageContent = () => {
       if (mawhiba !== "all") params.set("mawhiba", mawhiba);
       if (listOrder === "oldest") params.set("order", "oldest");
       if (domainFilter !== "all") params.set("domain", domainFilter);
+      if (genderFilter !== "all") params.set("gender", genderFilter);
       if (reviewerFilter !== "all") params.set("reviewer", reviewerFilter);
       if (subFilter !== "all") params.set("subcategory", subFilter);
       if (mineOnly) params.set("mine", "1");
@@ -189,7 +192,7 @@ const AdminAchievementsReviewPageContent = () => {
     } finally {
       setLoading(false);
     }
-  }, [tab, page, debouncedQ, mawhiba, listOrder, domainFilter, reviewerFilter, subFilter, mineOnly, dateFrom, dateTo, router]);
+  }, [tab, page, debouncedQ, mawhiba, listOrder, domainFilter, genderFilter, reviewerFilter, subFilter, mineOnly, dateFrom, dateTo, router]);
 
   const applyListPatch = useCallback(
     (id: string, patch: Record<string, unknown>) => {
@@ -1000,6 +1003,14 @@ const AdminAchievementsReviewPageContent = () => {
               {isAr ? "ما راجعته سابقًا فقط" : "Only what I reviewed"}
             </label>
           )}
+          <ReviewGenderFilter
+            value={genderFilter}
+            onChange={(v) => {
+              setGenderFilter(v);
+              setPage(1);
+            }}
+            isAr={isAr}
+          />
           <label className="flex flex-col gap-1 font-semibold text-text">
             {isAr ? "الحالة" : "Status"}
             <select
@@ -1047,6 +1058,7 @@ const AdminAchievementsReviewPageContent = () => {
             type="button"
             onClick={() => {
               setDomainFilter("all");
+              setGenderFilter("all");
               setReviewerFilter("all");
               setSubFilter("all");
               setMineOnly(false);

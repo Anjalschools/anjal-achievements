@@ -25,6 +25,12 @@ const matchValue = (cond: unknown, v: unknown): boolean => {
   return String(cond) === String(v);
 };
 
+/** Reads `a.b` style paths (a literal key with a dot wins, as a flat test fixture may use one). */
+const valueAt = (doc: Doc, key: string): unknown => {
+  if (key in doc || !key.includes(".")) return doc[key];
+  return key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Doc)[k] : undefined), doc);
+};
+
 export const matches = (filter: Doc, doc: Doc): boolean => {
   for (const [k, cond] of Object.entries(filter)) {
     if (k === "$and") {
@@ -33,7 +39,7 @@ export const matches = (filter: Doc, doc: Doc): boolean => {
       if (!(cond as Doc[]).some((f) => matches(f, doc))) return false;
     } else if (k === "$nor") {
       if ((cond as Doc[]).some((f) => matches(f, doc))) return false;
-    } else if (!matchValue(cond, doc[k])) return false;
+    } else if (!matchValue(cond, valueAt(doc, k))) return false;
   }
   return true;
 };

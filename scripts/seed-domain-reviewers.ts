@@ -11,6 +11,8 @@
  *   before touching anything — there is no fallback and no generated password.
  * - It is hashed with bcryptjs (10 rounds, same as the app). It is never printed, logged or stored in
  *   plain text, and this script never prints any hash either.
+ * - ALL-OR-NOTHING: all eight accounts are planned first; any conflict aborts the whole run (exit code 3), and the
+ *   writes of a run happen inside one MongoDB transaction (any failure rolls everything back).
  * - Every newly created account has mustChangePassword=true (first login must change the password).
  * - An existing account is NEVER given a new password, and NEVER converted into a supervisor: if
  *   username, email or studentId is used by anything other than the exact supervisor account (all three
@@ -61,18 +63,35 @@ async function main() {
   }
 
   await mongoose.connect(uri, { dbName: "anjal_achievements" });
-  const store: ReviewerSeedStore = {
+  const storeFor = (session?: mongoose.ClientSession): ReviewerSeedStore => ({
     findConflicting: async (spec) =>
       (await User.find({
         $or: [{ username: spec.username }, { email: spec.email }, { studentId: spec.studentId }],
       })
         .select("username email studentId role status")
+        .session(session ?? null)
         .lean()) as never,
     create: async (doc) => {
-      await User.create(doc);
+      await User.create([doc], { session });
     },
     update: async (id, set) => {
-      await User.updateOne({ _id: id as never }, { $set: set });
+      await User.updateOne({ _id: id as never }, { $set: set }, { session });
+    },
+  });
+  // All writes of a run happen in ONE MongoDB transaction: any failure rolls every account back.
+  const store: ReviewerSeedStore = {
+    ...storeFor(),
+    transaction: async (work) => {
+      const session = await mongoose.startSession();
+      try {
+        let out: Awaited<ReturnType<typeof work>> | undefined;
+        await session.withTransaction(async () => {
+          out = await work(storeFor(session));
+        });
+        return out as Awaited<ReturnType<typeof work>>;
+      } finally {
+        await session.endSession();
+      }
     },
   };
 
@@ -82,6 +101,10 @@ async function main() {
   });
   console.log("Result:");
   for (const r of results) console.log(`  ${r.username}  ${r.outcome}${r.detail ? ` (${r.detail})` : ""}`);
+  if (results.some((r) => r.outcome === "conflict")) {
+    console.log("\nABORTED: at least one target account conflicts with an existing account. NOTHING was created or changed.");
+    process.exitCode = 3;
+  }
   if (results.some((r) => r.outcome === "created")) {
     console.log("\nNew accounts use the initial password from the environment; first login forces a password change.");
   }

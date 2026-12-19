@@ -191,7 +191,7 @@ describe("domain reviewer seed", () => {
     const before = JSON.stringify(users.slice(0, 2));
     const res = await seed(store, { repair: true });
     expect(res[0].outcome).toBe("conflict");
-    expect(JSON.stringify(users.slice(0, 2))).toBe(before); // the other three reviewers are created normally
+    expect(JSON.stringify(users.slice(0, 2))).toBe(before); // the other accounts are NOT created either (all-or-nothing)
     expect(users.filter((u) => u.role === spec0.role)).toHaveLength(0);
   });
 
@@ -235,5 +235,113 @@ describe("domain reviewer seed", () => {
     expect(isLocalMongoUri("mongodb://localhost/x")).toBe(true);
     expect(isLocalMongoUri("mongodb+srv://u:p@cluster0.example.mongodb.net/x")).toBe(false);
     expect(isLocalMongoUri("mongodb://localhost,evil.example.com/x")).toBe(false);
+  });
+});
+
+
+describe("all-or-nothing creation (no partial runs)", () => {
+  const generic = (over: Record<string, unknown> = {}) => ({
+    _id: 900, username: "supervisor", email: "supervisor@anjal.local", studentId: "1000000001",
+    role: "supervisor", status: "active", passwordHash: "$2a$10$existingGenericSupervisorHashValue", ...over,
+  });
+  /** In-memory store whose transaction snapshots the data and rolls it back on error. */
+  const txStore = (failOnCreate?: number) => {
+    const m = memoryStore();
+    let creates = 0;
+    const calls = { transactions: 0 };
+    const base = m.store;
+    const store: ReviewerSeedStore = {
+      ...base,
+      create: async (d) => {
+        creates += 1;
+        if (failOnCreate && creates === failOnCreate) throw new Error("simulated failure in the middle of the run");
+        await base.create(d);
+      },
+      transaction: async (work) => {
+        calls.transactions += 1;
+        const snapshot = JSON.stringify(m.users);
+        try {
+          return await work(store);
+        } catch (e) {
+          m.users.splice(0, m.users.length, ...JSON.parse(snapshot));
+          throw e;
+        }
+      },
+    };
+    return { ...m, store, calls };
+  };
+
+  it("a clean database gets exactly the eight accounts, in ONE transaction, all with mustChangePassword", async () => {
+    const { users, store, calls } = txStore();
+    users.push(generic());
+    const res = await seed(store);
+    expect(res.map((r) => r.outcome)).toEqual(Array(8).fill("created"));
+    expect(calls.transactions).toBe(1);
+    expect(users).toHaveLength(9);
+    expect(users.filter((u) => u.username !== "supervisor").every((u) => u.mustChangePassword === true)).toBe(true);
+  });
+
+  it("the existing generic supervisor is untouched: same hash, role, status, identifiers (also with --repair)", async () => {
+    const { users, store } = txStore();
+    const g = generic();
+    users.push(g);
+    const snapshot = JSON.stringify(g);
+    await seed(store, { repair: true });
+    expect(JSON.stringify(users.find((u) => u._id === 900))).toBe(snapshot);
+  });
+
+  it("ONE conflicting target aborts the whole run: nothing is created for ANY account", async () => {
+    const { users, store, calls } = txStore();
+    users.push(generic());
+    users.push({ _id: 901, username: "supervisor.math", email: "someone@x.com", studentId: "55", role: "student", status: "active" });
+    const before = JSON.stringify(users);
+    const res = await seed(store, { repair: true });
+    expect(JSON.stringify(users)).toBe(before);
+    expect(calls.transactions).toBe(0); // not even a transaction was opened
+    expect(res.filter((r) => r.outcome === "conflict").map((r) => r.username)).toEqual(["supervisor.math"]);
+    expect(res.filter((r) => r.outcome === "aborted")).toHaveLength(7);
+    expect(res).toHaveLength(8);
+    expect(res.some((r) => r.outcome === "created")).toBe(false);
+  });
+
+  it("a generic supervisor that owns a target identifier is a conflict that aborts everything", async () => {
+    const { users, store } = txStore();
+    users.push(generic({ studentId: "9000000014" }));
+    const res = await seed(store);
+    expect(res.some((r) => r.outcome === "conflict")).toBe(true);
+    expect(users).toHaveLength(1);
+  });
+
+  it("a failure in the MIDDLE of the writes rolls every account back (all or nothing)", async () => {
+    const { users, store } = txStore(4);
+    users.push(generic());
+    const before = JSON.stringify(users);
+    await expect(seed(store)).rejects.toThrow(/simulated failure/);
+    expect(JSON.stringify(users)).toBe(before);
+    expect(users).toHaveLength(1);
+  });
+
+  it("re-running after success is a no-op (exists_ok ×8, no new transaction writes, no duplicates, no password change)", async () => {
+    const { users, store } = txStore();
+    await seed(store);
+    const before = JSON.stringify(users);
+    const res = await seed(store);
+    expect(res.map((r) => r.outcome)).toEqual(Array(8).fill("exists_ok"));
+    expect(JSON.stringify(users)).toBe(before);
+  });
+
+  it("a missing or weak password stops the run before anything is read or written", async () => {
+    const { users, store } = txStore();
+    const spy = vi.spyOn(store, "findConflicting");
+    await expect(seedDomainReviewers(store, fastHash, {})).rejects.toBeInstanceOf(InitialPasswordError);
+    await expect(seedDomainReviewers(store, fastHash, { initialPassword: "weak" })).rejects.toBeInstanceOf(InitialPasswordError);
+    expect(spy).not.toHaveBeenCalled();
+    expect(users).toHaveLength(0);
+  });
+
+  it("results never contain the password or a hash", async () => {
+    const { store } = txStore();
+    const res = await seed(store);
+    expect(JSON.stringify(res)).not.toMatch(new RegExp(`${PW.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|\\$2[aby]\\$`));
   });
 });

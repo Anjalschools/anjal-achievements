@@ -85,16 +85,29 @@ export type ReviewerSeedStore = {
   create: (doc: Record<string, unknown>) => Promise<void>;
   /** Only ever called under an explicit, ownership-checked `repair`. Never receives a password. */
   update: (id: unknown, set: Record<string, unknown>) => Promise<void>;
+  /**
+   * Optional all-or-nothing wrapper. When present, EVERY write of a run (creates and repairs) happens inside it with a
+   * store bound to the same transaction; if anything throws, nothing is kept. The real script supplies a MongoDB
+   * transaction; stores without it write one by one (each account is still independent and re-runnable).
+   */
+  transaction?: <T>(work: (tx: ReviewerSeedStore) => Promise<T>) => Promise<T>;
 };
 
 export type ReviewerSeedResult = {
   username: string;
   role: DomainReviewerRole;
-  outcome: "created" | "exists_ok" | "needs_repair" | "exists_repaired" | "conflict";
+  outcome: "created" | "exists_ok" | "needs_repair" | "exists_repaired" | "conflict" | "aborted";
   detail?: string;
 };
 
 const REVIEWER_ROLE_SET = new Set<string>(DOMAIN_REVIEWER_ROLES);
+
+type Plan =
+  | { kind: "create"; spec: ReviewerAccountSpec }
+  | { kind: "exists_ok"; spec: ReviewerAccountSpec }
+  | { kind: "needs_repair"; spec: ReviewerAccountSpec; detail: string }
+  | { kind: "repair"; spec: ReviewerAccountSpec; id: unknown }
+  | { kind: "conflict"; spec: ReviewerAccountSpec; detail: string };
 
 /**
  * Safety rules (never elevate an account just because one identifier matches):
@@ -103,10 +116,13 @@ const REVIEWER_ROLE_SET = new Set<string>(DOMAIN_REVIEWER_ROLES);
  *                                               → exists_ok, nothing touched
  *  - same single account, already one of the eight reviewer roles but role/status drifted
  *                                               → needs_repair (nothing touched) unless `repair` is set
- *  - anything else (any identifier owned by another account, several matches, a non-reviewer role)
- *                                               → conflict, NOTHING changed
- *  A repair only rewrites role/status and forces mustChangePassword=true. Passwords are never read,
- *  generated or changed for an existing account.
+ *  - anything else (any identifier owned by another account, several matches, a non-reviewer role — including the
+ *    generic `supervisor`)                       → conflict
+ *
+ * ALL-OR-NOTHING: the eight accounts are first planned WITHOUT any write. If any account is a conflict, NOTHING is
+ * created or changed for any account (the others are reported as `aborted`). Otherwise every write runs inside one
+ * transaction when the store provides one. A repair only rewrites role/status and forces mustChangePassword=true.
+ * Passwords are never read, generated or changed for an existing account; only accounts that are created get a hash.
  */
 export const seedDomainReviewers = async (
   store: ReviewerSeedStore,
@@ -117,71 +133,85 @@ export const seedDomainReviewers = async (
   const check = validateInitialPassword(options.initialPassword);
   if (!check.ok) throw new InitialPasswordError(check.reason);
   const initialPassword = options.initialPassword as string;
-  const results: ReviewerSeedResult[] = [];
 
+  // ---- Phase 1: read-only planning of all eight accounts ----
+  const plans: Plan[] = [];
   for (const spec of buildReviewerAccountSpecs()) {
     const found = await store.findConflicting(spec);
-    const base = { username: spec.username, role: spec.role };
-
     if (found.length === 0) {
-      const passwordHash = await hashPassword(initialPassword);
-      await store.create({
-        fullName: spec.fullName,
-        fullNameAr: spec.fullNameAr,
-        email: spec.email,
-        username: spec.username,
-        studentId: spec.studentId,
-        passwordHash,
-        gender: "male",
-        section: "arabic",
-        grade: "g12",
-        role: spec.role,
-        status: "active",
-        preferredLanguage: "ar",
-        mustChangePassword: true,
-      });
-      results.push({ ...base, outcome: "created" });
+      plans.push({ kind: "create", spec });
       continue;
     }
-
     const own = found.length === 1 ? found[0] : undefined;
     const matchesAllIdentifiers =
       !!own && own.username === spec.username && own.email === spec.email && own.studentId === spec.studentId;
-
     if (!own || !matchesAllIdentifiers) {
-      results.push({
-        ...base,
-        outcome: "conflict",
-        detail: "username, email or student id is already used by a different account; nothing changed",
-      });
-      continue;
-    }
-    if (!REVIEWER_ROLE_SET.has(String(own.role))) {
-      results.push({
-        ...base,
-        outcome: "conflict",
+      plans.push({ kind: "conflict", spec, detail: "username, email or student id is already used by a different account; nothing changed" });
+    } else if (!REVIEWER_ROLE_SET.has(String(own.role))) {
+      plans.push({
+        kind: "conflict",
+        spec,
         detail: `an existing account has these identifiers with role "${String(own.role)}"; it is never converted to a reviewer; nothing changed`,
       });
-      continue;
+    } else if (own.role === spec.role && own.status === "active") {
+      plans.push({ kind: "exists_ok", spec });
+    } else if (!options.repair) {
+      plans.push({ kind: "needs_repair", spec, detail: "reviewer account drifted (role/status); rerun with --repair to fix; nothing changed" });
+    } else {
+      plans.push({ kind: "repair", spec, id: own._id });
     }
-    if (own.role === spec.role && own.status === "active") {
-      results.push({ ...base, outcome: "exists_ok" });
-      continue;
-    }
-    if (!options.repair) {
-      results.push({
-        ...base,
-        outcome: "needs_repair",
-        detail: "reviewer account drifted (role/status); rerun with --repair to fix; nothing changed",
-      });
-      continue;
-    }
-    // Explicit repair of an account that is provably ours (all three identifiers, reviewer role):
-    // fix role/status and force a password change. The password hash itself is untouched.
-    await store.update(own._id, { role: spec.role, status: "active", mustChangePassword: true });
-    results.push({ ...base, outcome: "exists_repaired" });
   }
-  return results;
+
+  const resultOf = (pl: Plan, outcome: ReviewerSeedResult["outcome"], detail?: string): ReviewerSeedResult => ({
+    username: pl.spec.username,
+    role: pl.spec.role,
+    outcome,
+    ...(detail ? { detail } : {}),
+  });
+
+  if (plans.some((pl) => pl.kind === "conflict")) {
+    return plans.map((pl) =>
+      pl.kind === "conflict"
+        ? resultOf(pl, "conflict", pl.detail)
+        : resultOf(pl, "aborted", "not applied: another target account has a conflict, so nothing was created or changed for any account")
+    );
+  }
+
+  // ---- Phase 2: all writes, in one transaction when the store supports it ----
+  const writes = async (tx: ReviewerSeedStore): Promise<ReviewerSeedResult[]> => {
+    const out: ReviewerSeedResult[] = [];
+    for (const pl of plans) {
+      if (pl.kind === "create") {
+        const spec = pl.spec;
+        await tx.create({
+          fullName: spec.fullName,
+          fullNameAr: spec.fullNameAr,
+          email: spec.email,
+          username: spec.username,
+          studentId: spec.studentId,
+          passwordHash: await hashPassword(initialPassword),
+          gender: "male",
+          section: "arabic",
+          grade: "g12",
+          role: spec.role,
+          status: "active",
+          preferredLanguage: "ar",
+          mustChangePassword: true,
+        });
+        out.push(resultOf(pl, "created"));
+      } else if (pl.kind === "repair") {
+        // Explicit repair of an account that is provably ours (all three identifiers, reviewer role).
+        await tx.update(pl.id, { role: pl.spec.role, status: "active", mustChangePassword: true });
+        out.push(resultOf(pl, "exists_repaired"));
+      } else if (pl.kind === "exists_ok") {
+        out.push(resultOf(pl, "exists_ok"));
+      } else if (pl.kind === "needs_repair") {
+        out.push(resultOf(pl, "needs_repair", pl.detail));
+      }
+    }
+    return out;
+  };
+  return store.transaction ? store.transaction(writes) : writes(store);
 };
 
 /** True only for loopback MongoDB hosts. */
