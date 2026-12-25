@@ -10,9 +10,13 @@ import { formatAcademicYearLabel } from "@/lib/academic-year";
 import {
   getAchievementAdminEventKey,
   getAchievementAdminEventLabel,
-  getAchievementAdminFieldKey,
-  getAchievementAdminFieldLabel,
 } from "@/lib/achievement-admin-display";
+import {
+  buildDomainDistribution,
+  domainGroupStage,
+  type DomainRow,
+  type DomainStats,
+} from "@/lib/admin-domain-distribution";
 import type { IUser } from "@/models/User";
 import { mergeWithAchievementScope } from "@/lib/achievement-scope-filter";
 import { countStudentsMatchingScope } from "@/lib/user-scope";
@@ -140,7 +144,8 @@ export type AdminDashboardPayload = {
   }>;
   byStatus: Array<{ key: string; count: number }>;
   byLevel: Array<{ key: string; count: number }>;
-  byDomain: Array<{ key: string; labelAr: string; labelEn: string; count: number }>;
+  byDomain: DomainRow[];
+  domainStats: DomainStats;
   byEventStudents: Array<{ eventKey: string; labelAr: string; labelEn: string; studentCount: number }>;
   usersByRole: Array<{ role: string; count: number }>;
   priorityQueue: {
@@ -209,7 +214,7 @@ export const buildAdminDashboardPayload = async (
 
   const scopeMatch = hasScope && S ? [{ $match: S }] : [];
 
-  const [byYearAgg, byBucketAgg, byLevelAgg, byFieldRawAgg, byEventStudentRawAgg, usersByRoleAgg] = await Promise.all([
+  const [byYearAgg, byBucketAgg, byLevelAgg, byDomainGroupAgg, byEventStudentRawAgg, usersByRoleAgg] = await Promise.all([
     Achievement.aggregate([
       ...scopeMatch,
       {
@@ -256,37 +261,7 @@ export const buildAdminDashboardPayload = async (
       },
       { $sort: { count: -1 } },
     ]).exec(),
-    Achievement.aggregate([
-      ...scopeMatch,
-      {
-        $project: {
-          coalesced: {
-            $let: {
-              vars: {
-                i: { $toString: { $ifNull: ["$inferredField", ""] } },
-                d: { $toString: { $ifNull: ["$domain", ""] } },
-                o: { $toString: { $ifNull: ["$olympiadField", ""] } },
-              },
-              in: {
-                $cond: [
-                  { $gt: [{ $strLenCP: "$$i" }, 0] },
-                  "$$i",
-                  {
-                    $cond: [{ $gt: [{ $strLenCP: "$$d" }, 0] }, "$$d", "$$o"],
-                  },
-                ],
-              },
-            },
-          },
-        },
-      },
-      {
-        $addFields: {
-          norm: { $toLower: { $trim: { input: "$coalesced" } } },
-        },
-      },
-      { $group: { _id: "$norm", count: { $sum: 1 } } },
-    ]).exec(),
+    Achievement.aggregate([...scopeMatch, domainGroupStage()]).exec(),
     Achievement.aggregate([
       ...scopeMatch,
       {
@@ -337,17 +312,9 @@ export const buildAdminDashboardPayload = async (
     .map((x) => ({ key: String(x._id || "unknown"), count: x.count }))
     .filter((x) => x.key !== "null");
 
-  const byDomain = (byFieldRawAgg as { _id: string; count: number }[])
-    .map((row) => {
-      const rec = { inferredField: row._id };
-      return {
-        key: getAchievementAdminFieldKey(rec),
-        labelAr: getAchievementAdminFieldLabel(rec, "ar"),
-        labelEn: getAchievementAdminFieldLabel(rec, "en"),
-        count: row.count,
-      };
-    })
-    .sort((a, b) => b.count - a.count);
+  const { byDomain, domainStats } = buildDomainDistribution(
+    byDomainGroupAgg as Parameters<typeof buildDomainDistribution>[0]
+  );
 
   const eventAcc = new Map<
     string,
@@ -430,6 +397,7 @@ export const buildAdminDashboardPayload = async (
     byStatus,
     byLevel,
     byDomain,
+    domainStats,
     byEventStudents,
     usersByRole,
     priorityQueue: {

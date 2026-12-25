@@ -3,6 +3,7 @@
 import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import type { AdminDashboardPayload } from "@/lib/admin-dashboard-stats";
+import AchievementDomainCard from "@/components/admin/AchievementDomainCard";
 import {
   levelKeyLabel,
   statusBucketColor,
@@ -410,29 +411,7 @@ const AdminDashboardCharts = memo(({ data, isAr }: Props) => {
         />
       </section>
 
-      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 lg:col-span-2">
-        <h3 className="mb-4 text-base font-bold text-text">
-          {isAr ? "الإنجازات حسب المجال" : "Achievements by domain"}
-        </h3>
-        <div className="grid gap-6 sm:grid-cols-2">
-          <HorizontalBarGroup
-            title={isAr ? "المجال المستنتج" : "Inferred field"}
-            rows={data.byDomain}
-            labelFn={(key, ar) => {
-              const row = data.byDomain.find((r) => r.key === key);
-              if (!row) return humanizeRawKeyForDisplay(key, ar ? "ar" : "en");
-              return ar ? row.labelAr : row.labelEn;
-            }}
-            isAr={isAr}
-            emptyText={isAr ? "لا توجد بيانات." : "No data."}
-          />
-          <p className="self-center text-xs leading-relaxed text-text-light">
-            {isAr
-              ? "يستند التوزيع إلى «المجال المستنتج» الفعلي لكل إنجاز كما يظهر في المراجعة، مع تجميع القيم الفارغة ضمن «غير محدد»."
-              : "Distribution is based on each achievement’s actual inferred field shown in review; only missing values are grouped as “Not specified”."}
-          </p>
-        </div>
-      </section>
+      <AchievementDomainCard rows={data.byDomain} stats={data.domainStats} isAr={isAr} />
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 lg:col-span-2">
         <h3 className="mb-4 text-base font-bold text-text">
