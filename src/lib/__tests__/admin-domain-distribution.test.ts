@@ -40,6 +40,16 @@ describe("admin domain distribution", () => {
     expect(byDomain.reduce((s, r) => s + r.count, 0)).toBe(domainStats.classified);
     expect(byDomain.reduce((s, r) => s + r.percent, 0)).toBeCloseTo(100, 0);
   });
+  it("counts a stored reviewDomain as written, whatever the type or competition name would derive", () => {
+    const evidence = [{ achievementType: "olympiad" }, { achievementType: "qudrat" }, { inferredField: "english" }];
+    for (const reviewDomain of REVIEW_DOMAINS) {
+      for (const other of evidence) {
+        const result = buildDomainDistribution([{ _id: { ...other, reviewDomain }, count: 2 }]);
+        expect(result.byDomain[0]).toMatchObject({ key: reviewDomain, count: 2 });
+        expect(result.domainStats).toMatchObject({ stored: 2, derived: 0 });
+      }
+    }
+  });
   it("is all zeros for an empty collection", () => {
     const empty = buildDomainDistribution([]);
     expect(empty.byDomain).toHaveLength(9);
