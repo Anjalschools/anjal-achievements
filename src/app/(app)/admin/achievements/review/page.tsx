@@ -77,7 +77,11 @@ const AdminAchievementsReviewPageContent = () => {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [mawhiba, setMawhiba] = useState<"all" | "yes" | "no">("all");
   const [listOrder, setListOrder] = useState<"newest" | "oldest">("newest");
-  const [domainFilter, setDomainFilter] = useState("all");
+  // the dashboard's domain card links here with ?domain=<key|unclassified>
+  const [domainFilter, setDomainFilter] = useState(() => {
+    const d = searchParams.get("domain");
+    return d && (d === "unclassified" || isReviewDomain(d)) ? d : "all";
+  });
   const [genderFilter, setGenderFilter] = useState<ReviewGenderValue>("all");
   const [reviewerFilter, setReviewerFilter] = useState("all");
   const [subFilter, setSubFilter] = useState("all");
